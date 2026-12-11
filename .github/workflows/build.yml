@@ -1,0 +1,36 @@
+name: Build Kho Phim Manager Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test library and settings
+        run: dotnet run --project Tests/Tests.csproj --configuration Release
+      - name: Build self-contained portable app
+        run: dotnet publish KhoPhimManager/KhoPhimManager.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=false -p:PublishTrimmed=false -p:DebugType=None --output publish
+      - name: Verify executable and package
+        shell: pwsh
+        run: |
+          if (!(Test-Path 'publish/KhoPhimManager.exe')) { throw 'Missing executable' }
+          Copy-Item README.md publish/HUONG-DAN.md
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Compress-Archive -Path publish/* -DestinationPath dist/KhoPhimManager-v1.0-win-x64.zip -Force
+      - name: Upload portable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: KhoPhimManager-v1.0-Windows-x64
+          path: dist/KhoPhimManager-v1.0-win-x64.zip
+          if-no-files-found: error
+          retention-days: 14
