@@ -1,0 +1,35 @@
+using System.IO;
+using System.Text.Json;
+namespace KhoPhimManager;
+public sealed class Settings
+{
+    public string Root {get;set;}="";
+    public double Zoom {get;set;}=180;
+    public string Sort {get;set;}="name";
+    public bool Descending {get;set;}
+    public bool FollowExplorer {get;set;}=true;
+    public bool AutoSync {get;set;}=true;
+    public bool SidebarHidden {get;set;}
+    public bool Maximized {get;set;}=true;
+    public double Width {get;set;}=1250;
+    public double Height {get;set;}=800;
+    public HashSet<string> Done {get;set;}=new(StringComparer.Ordinal);
+    public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KhoPhimManager");
+    public static string FilePath => Path.Combine(DataDirectory,"settings.json");
+    public static Settings Load(string? file=null) {
+        file??=FilePath;
+        foreach(string candidate in new[]{file,file+".bak"}) try {
+            if(!File.Exists(candidate)) continue;
+            var s=JsonSerializer.Deserialize<Settings>(File.ReadAllText(candidate))??new Settings();
+            s.Root??=""; s.Done??=new(); s.Zoom=double.IsFinite(s.Zoom)?Math.Clamp(s.Zoom,90,270):180;
+            if(s.Sort is not ("name" or "modified" or "created" or "size")) s.Sort="name";
+            return s;
+        } catch(IOException) { } catch(UnauthorizedAccessException) { } catch(JsonException) { }
+        return new();
+    }
+    public void Save(string? file=null) {
+        file??=FilePath; Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
+        string temp=file+".tmp"; File.WriteAllText(temp,JsonSerializer.Serialize(this,new JsonSerializerOptions{WriteIndented=true}));
+        if(File.Exists(file)) File.Replace(temp,file,file+".bak",true); else File.Move(temp,file);
+    }
+}

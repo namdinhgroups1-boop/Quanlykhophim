@@ -1,0 +1,38 @@
+# Kho Phim Manager v1.0
+
+Ứng dụng quản lý kho phim offline trên Windows 10 (22H2) / Windows 11 x64, viết bằng C# + WPF (.NET 10). Không tích hợp downloader, không yêu cầu Python, không gọi mạng. Mỗi thư mục con trực tiếp của kho là một phim; chương trình chỉ đọc thư mục và dữ liệu gốc.
+
+## Đóng gói trên GitHub (không cần cài phần mềm lập trình)
+
+1. Giải nén ZIP mã nguồn. Tạo repo mới tại https://github.com/new, tên `KhoPhimManager` (Public hoặc Private). Có thể tích Add a README file để có nhánh main.
+2. Mở repo → Code (Mã) → Add file (Thêm tệp) → Upload files (Tải tệp lên). Kéo **nội dung bên trong** thư mục mã nguồn (thư mục `KhoPhimManager`, `Tests`, tệp `README.md`) vào, không kéo cả thư mục bọc ngoài. Commit changes (Cam kết thay đổi). Gitignore là tùy chọn.
+3. Nếu `.github` bị báo ẩn, bỏ qua khi tải. Trên repo chọn Add file → Create new file (Tạo tệp mới). Nhập tên `.github/workflows/build.yml`. Mở tệp `build.yml` trong `.github/workflows` ở máy bằng Notepad (hoặc dùng bản workflow tải riêng), sao chép toàn bộ rồi dán vào GitHub. Commit changes. Cần đặt đúng ở thư mục gốc repo, không đặt trong `KhoPhimManager/`.
+4. Vào tab Actions (Hành động) → Build Kho Phim Manager Windows. Workflow tự chạy khi push lên main/master. Hoặc bấm Run workflow → chọn main → Run workflow. Nếu repo mới bị tắt Actions, bật trong Settings → Actions → General theo quyền repo.
+5. Mở lượt chạy. Bước test phải thành công trước khi build. Khi toàn bộ lượt chạy xanh, kéo xuống Artifacts (Tệp tạo tác) → `KhoPhimManager-v1.0-Windows-x64`.
+6. Giải nén ZIP tải về. GitHub có thể bọc thêm một ZIP bên ngoài: giải nén tiếp `KhoPhimManager-v1.0-win-x64.zip`. Chạy `KhoPhimManager.exe` trong thư mục đã giải nén. **Không tách riêng EXE khỏi các DLL cùng thư mục.** Không cần cài .NET hay Python vì gói tự chứa runtime. Đây là bản portable, không phải Setup.exe. Bản chưa ký số; kiểm tra nguồn và không tắt bảo mật Windows.
+
+Nếu build lỗi, mở bước màu đỏ, sao chép phần log lỗi đầu tiên (có tên tệp và số dòng) để sửa chính xác. Không tự thay phiên bản SDK hoặc thư viện hàng loạt.
+
+## Sử dụng
+
+- Cài đặt → Chọn thư mục kho phim → Lưu cài đặt. Ví dụ `E:\2. Kho phim AI`.
+- Mỗi folder con trực tiếp là 1 phim. Đọc `poster.jpg` và `Series.json` không phân biệt chữ hoa/thường. Các video trong folder và thư mục con sâu hơn được tính số lượng + dung lượng; bỏ qua junction/symlink để tránh vòng lặp. Không mở URL cover trong JSON. Nếu thiếu poster/JSON hoặc JSON lỗi, vẫn hiển thị tên folder và dữ liệu đọc được.
+- Tên hiển thị là tên folder thực tế; tên gốc trong JSON có thể xem khi bấm tên phim. Nội dung JSON hiển thị nguyên văn, không tự dịch. `episodeCount` là tổng tập phát hành; số video trong folder là số tệp thực tế, không suy đoán số tập trong video đã ghép.
+- Rê chuột lên poster: nút Folder mở đúng thư mục phim, ✓ đánh dấu đã thực hiện, biểu tượng đồng hồ đánh dấu chưa thực hiện. Phim chuyển tab ngay, không di chuyển file. Phim mới mặc định chưa thực hiện. Badge Đang ra/Hoàn thành lấy từ `complete`, độc lập với trạng thái tự đánh dấu.
+- Thanh trượt 90–270 DIP, +/- hoặc Ctrl + cuộn chuột trên danh sách để đổi cỡ poster; ảnh tỷ lệ 2:3, lưới tự đổi số cột. F11/ESC toàn màn hình, nút ☰ ẩn/hiện sidebar. Khi sidebar ẩn, dùng nút chuyển tab phía trên. F5 quét lại; Ctrl+F tìm theo tên.
+- Cài đặt cho phép sắp xếp theo tên (thứ tự số tự nhiên như Explorer), ngày sửa đổi, ngày tạo, dung lượng video. Tùy chọn theo Explorer đọc cột sắp xếp đầu tiên của cửa sổ Explorer đang mở đúng đường dẫn, khoảng 3 giây/lần. Hỗ trợ tên/ngày sửa đổi/ngày tạo; nếu không đọc được, dùng lựa chọn thủ công. Không đồng bộ group-by, thứ tự kéo tay, nhiều cột hoặc mọi kiểu view đặc biệt; Windows 11 tab Explorer/ổ mạng có thể không trả dữ liệu COM. Dung lượng video không nhất thiết giống cột Size của Explorer.
+- Tự đồng bộ: FileSystemWatcher theo dõi folder/file (chờ 650ms sau sự kiện để gom thay đổi), quét nền và quét dự phòng mỗi 30 giây khi bật tự đồng bộ. Chỉ làm mới lưới nếu dữ liệu thay đổi. File lớn đang được tải có thể cần thêm thời gian; khi ngắt ổ đĩa, kho có thể trống tạm thời, trạng thái đã đánh dấu vẫn giữ.
+- Trạng thái và cấu hình lưu ở `%LOCALAPPDATA%\KhoPhimManager\settings.json`, có bản `.bak`. Không sửa `Series.json` hay file video. Sao lưu tệp này nếu cần chuyển máy. Windows filesystem ID + volume + creation time giúp giữ trạng thái qua đổi tên trên NTFS. Nếu không có ID, dùng ID phim, cuối cùng dùng đường dẫn (rename khi app đang theo dõi được hỗ trợ). Với ổ mạng, thư mục trùng ID, đổi ổ hoặc chuyển/copy sang máy khác, trạng thái có thể không được giữ hoặc có thể trùng; cần kiểm tra lại. Không tự xóa lịch sử trạng thái khi phim biến mất.
+- Poster chỉ giải mã khi hàng được hiển thị, giới hạn 4 tác vụ ảnh cùng lúc. Dung lượng được tính từ video, không bao gồm poster/JSON/SRT.
+
+## Kiểm thử / phát triển
+
+Workflow GitHub chạy bộ test console không cần package bên ngoài, rồi biên dịch XAML và C# trước khi publish. Test bao gồm Unicode, ID chuỗi, số tập/video, dung lượng, sắp xếp, rename, lưu trạng thái, JSON lỗi, khôi phục backup. Chạy thủ công nếu đã có SDK .NET 10:
+
+```powershell
+dotnet run --project Tests/Tests.csproj -c Release
+dotnet build KhoPhimManager/KhoPhimManager.csproj -c Release
+dotnet publish KhoPhimManager/KhoPhimManager.csproj -c Release -r win-x64 --self-contained true -o publish
+```
+
+Mã nguồn được tạo trong môi trường Linux không có SDK .NET hoặc Windows GUI, nên **chưa chạy test C# hay build Windows thực tế tại đây**. Workflow sẽ xác nhận compile và test khi chạy. Sau khi có EXE, cần thử mở ứng dụng, chọn kho, đổi tên folder và poster từ Explorer, đánh dấu phim, khởi động lại, kiểm tra F11/zoom và sắp xếp Explorer trên máy thực tế. Không có cam kết về tốc độ cụ thể hoặc dung lượng ZIP thực tế cho đến khi build/test.

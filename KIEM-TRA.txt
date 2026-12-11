@@ -1,0 +1,11 @@
+XML OK: KhoPhimManager/App.xaml
+XML OK: KhoPhimManager/KhoPhimManager.csproj
+XML OK: KhoPhimManager/MainWindow.xaml
+Event handlers found: MainWindow.xaml (24)
+XML OK: KhoPhimManager/SettingsWindow.xaml
+Event handlers found: SettingsWindow.xaml (2)
+XML OK: Tests/Tests.csproj
+YAML OK: .github/workflows/build.yml
+All C# files readable as UTF-8 (not a compile check).
+All 10 keys from supplied Series.json sample represented in reader.
+NOT RUN: .NET compilation, C# console tests, Windows GUI, runtime Explorer integration; no dotnet SDK or Windows here.

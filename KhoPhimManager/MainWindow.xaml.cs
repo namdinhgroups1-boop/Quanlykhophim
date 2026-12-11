@@ -1,0 +1,170 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace KhoPhimManager;
+public partial class MainWindow : Window, INotifyPropertyChanged
+{
+    readonly Settings settings=Settings.Load();
+    Film[] films=[];
+    readonly DispatcherTimer debounce=new(){Interval=TimeSpan.FromMilliseconds(650)};
+    readonly DispatcherTimer layoutTimer=new(){Interval=TimeSpan.FromMilliseconds(130)};
+    readonly DispatcherTimer poll=new(){Interval=TimeSpan.FromSeconds(30)};
+    readonly DispatcherTimer sortPoll=new(){Interval=TimeSpan.FromSeconds(3)};
+    readonly DispatcherTimer saveTimer=new(){Interval=TimeSpan.FromMilliseconds(500)};
+    readonly SemaphoreSlim imageSlots=new(4);
+    FileSystemWatcher? watcher;
+    CancellationTokenSource? scanCancel;
+    bool ready,closing,scanning,pending,doneTab,full;
+    WindowState beforeFull;
+    (string Sort,bool Descending)? explorerSort;
+    int lastColumns;
+    public double CardWidth=>settings.Zoom;
+    public double CoverHeight=>settings.Zoom*1.5;
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public MainWindow()
+    {
+        InitializeComponent(); DataContext=this;
+        debounce.Tick+=(_,_)=>{debounce.Stop(); RequestScan();};
+        layoutTimer.Tick+=(_,_)=>{layoutTimer.Stop(); Rebuild(true);};
+        poll.Tick+=(_,_)=>{if(settings.AutoSync){if(watcher is null) StartWatcher(); RequestScan();}};
+        sortPoll.Tick+=(_,_)=>ReadExplorerSort();
+        saveTimer.Tick+=(_,_)=>{saveTimer.Stop(); SaveSettings();};
+    }
+    void WindowLoaded(object sender,RoutedEventArgs e)
+    {
+        Width=double.IsFinite(settings.Width)?Math.Clamp(settings.Width,MinWidth,Math.Max(MinWidth,SystemParameters.WorkArea.Width)):1250;
+        Height=double.IsFinite(settings.Height)?Math.Clamp(settings.Height,MinHeight,Math.Max(MinHeight,SystemParameters.WorkArea.Height)):800;
+        if(settings.Maximized) WindowState=WindowState.Maximized;
+        ZoomSlider.Value=settings.Zoom; ready=true; ApplySidebar(); ApplyZoom();
+        PathText.Text=string.IsNullOrWhiteSpace(settings.Root)?"Chưa chọn thư mục kho phim":settings.Root;
+        StartWatcher(); poll.Start(); sortPoll.Start(); ReadExplorerSort(); RequestScan();
+    }
+    void WindowClosing(object? sender,CancelEventArgs e)
+    {
+        closing=true; debounce.Stop(); layoutTimer.Stop(); poll.Stop(); sortPoll.Stop(); saveTimer.Stop(); scanCancel?.Cancel(); StopWatcher();
+        settings.Maximized=full?beforeFull==WindowState.Maximized:WindowState==WindowState.Maximized;
+        if(!full&&WindowState==WindowState.Normal){settings.Width=Width;settings.Height=Height;}
+        SaveSettings();
+    }
+    bool SaveSettings(bool showError=false) {try {settings.Save();return true;} catch(Exception ex){if(!closing){StatusText.Text="Không lưu được cài đặt: "+ex.Message;if(showError)MessageBox.Show(this,ex.Message,"Không lưu được",MessageBoxButton.OK,MessageBoxImage.Warning);}return false;}}
+    void ScheduleSave(){saveTimer.Stop();saveTimer.Start();}
+    void StopWatcher(){if(watcher!=null){watcher.EnableRaisingEvents=false;watcher.Dispose();watcher=null;}}
+    void StartWatcher()
+    {
+        StopWatcher();
+        if(!settings.AutoSync||!Directory.Exists(settings.Root))return;
+        try {
+            var w=new FileSystemWatcher(settings.Root){IncludeSubdirectories=true,NotifyFilter=NotifyFilters.FileName|NotifyFilters.DirectoryName|NotifyFilters.LastWrite|NotifyFilters.Size|NotifyFilters.CreationTime,InternalBufferSize=32768};
+            w.Created+=WatchChange;w.Changed+=WatchChange;w.Deleted+=WatchChange;w.Renamed+=WatchRename;
+            w.Error+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{if(closing||!ReferenceEquals(watcher,w))return;StopWatcher();QueueScan();}));
+            watcher=w;w.EnableRaisingEvents=true;
+        }catch(Exception ex){StopWatcher();StatusText.Text="Theo dõi trực tiếp chưa khả dụng; sẽ quét định kỳ: "+ex.Message;}
+    }
+    void WatchChange(object sender,FileSystemEventArgs e)=>Dispatcher.BeginInvoke(new Action(()=>{if(!closing&&ReferenceEquals(sender,watcher))QueueScan();}));
+    void WatchRename(object sender,RenamedEventArgs e)=>Dispatcher.BeginInvoke(new Action(()=>{
+        if(closing||!ReferenceEquals(sender,watcher))return;
+        // Fallback for file systems without stable directory IDs and without metadata ID.
+        var old=films.FirstOrDefault(f=>f.Folder.Equals(e.OldFullPath,StringComparison.OrdinalIgnoreCase));
+        if(old!=null&&old.Key.StartsWith("path:",StringComparison.Ordinal)&&settings.Done.Contains(old.Key)){
+            settings.Done.Remove(old.Key);settings.Done.Add("path:"+Path.GetFullPath(e.FullPath).ToUpperInvariant());ScheduleSave();
+        }
+        QueueScan();
+    }));
+    void QueueScan(){if(closing)return;debounce.Stop();debounce.Start();}
+    async void RequestScan()
+    {
+        if(closing||!ready)return;
+        if(scanning){pending=true;return;}
+        scanning=true;pending=false;
+        string root=settings.Root;using var cts=new CancellationTokenSource();scanCancel=cts;
+        StatusText.Text="Đang đọc kho phim…";
+        try {
+            var result=await Task.Run(()=>Library.Scan(root,cts.Token),cts.Token);
+            if(closing||cts.IsCancellationRequested||!string.Equals(root,settings.Root,StringComparison.OrdinalIgnoreCase))return;
+            var next=result.Films.OrderBy(f=>f.Folder,StringComparer.OrdinalIgnoreCase).ToArray();
+            bool changed=!Equivalent(films,next);films=next;
+            UpdateStats(result);if(changed||FilmList.ItemsSource is null)Rebuild(true);
+            EmptyText.Text=films.Length==0?(string.IsNullOrEmpty(result.Warning)?"Chưa có thư mục phim.":result.Warning):"Không có phim phù hợp trong mục này.";
+            StatusText.Text=string.IsNullOrEmpty(result.Warning)?$"{films.Length} phim · Cập nhật {DateTime.Now:HH:mm:ss} · {(settings.AutoSync?"Tự đồng bộ bật":"Tự đồng bộ tắt")}":result.Warning;
+        }catch(OperationCanceledException){}catch(Exception ex){if(!closing)StatusText.Text="Lỗi đọc kho phim: "+ex.Message;}
+        finally {scanCancel=null;scanning=false;if(pending&&!closing)RequestScan();}
+    }
+    static bool Equivalent(Film[] a,Film[] b){if(a.Length!=b.Length)return false;for(int i=0;i<a.Length;i++){var x=a[i];var y=b[i];if((x with{Tags=y.Tags,Cast=y.Cast})!=y||!x.Tags.SequenceEqual(y.Tags)||!x.Cast.SequenceEqual(y.Cast))return false;}return true;}
+    void ReadExplorerSort(){if(!ready||closing)return;var next=settings.FollowExplorer?ExplorerSort.Read(settings.Root):null;if(next!=explorerSort){explorerSort=next;Rebuild(true);}else UpdateSortLabel();}
+    void UpdateSortLabel(){var s=explorerSort??(settings.Sort,settings.Descending);string label=s.Item1 switch{"created"=>"Ngày tạo","modified"=>"Ngày sửa đổi","size"=>"Dung lượng",_=>"Tên thư mục"};SortLabel.Text=$"{(explorerSort.HasValue?"Explorer · ":"")}{label} {(s.Item2?"↓":"↑")}";}
+    void UpdateStats(ScanResult? result=null){int done=films.Count(f=>settings.Done.Contains(f.Key));DoneCount.Text=done.ToString();UndoneCount.Text=(films.Length-done).ToString();TotalsText.Text=$"{films.Length} phim  ·  {Library.Size(films.Sum(f=>f.Bytes))}";if(result!=null){DiskText.Text=result.Available.HasValue?$"{Library.Size(result.Available.Value)} trống":"Dung lượng ổ đĩa: —";DiskBar.Value=result.Total is >0 && result.Available.HasValue?Math.Clamp((1-(double)result.Available.Value/result.Total.Value)*100,0,100):0;}}
+    void Rebuild(bool preserveScroll)
+    {
+        if(!ready||closing)return;
+        var brush=new SolidColorBrush(Color.FromRgb(66,53,43));
+        UndoneTab.Background=doneTab?Brushes.Transparent:brush;DoneTab.Background=doneTab?brush:Brushes.Transparent;
+        Heading.Text=doneTab?"Phim đã thực hiện":"Phim chưa thực hiện";QuickTab.Content=doneTab?"Chưa thực hiện":"Đã thực hiện";
+        var s=explorerSort??(settings.Sort,settings.Descending);UpdateSortLabel();UpdateStats();
+        var list=Library.Sort(films.Where(f=>settings.Done.Contains(f.Key)==doneTab&&Library.Matches(f,SearchBox.Text)),s.Item1,s.Item2);
+        var sv=FindVisual<ScrollViewer>(FilmList);double offset=preserveScroll?(sv?.VerticalOffset??0):0;
+        double available=Math.Max(CardWidth,FilmList.ActualWidth-20);lastColumns=Math.Max(1,(int)Math.Floor(available/(CardWidth+12)));
+        FilmList.ItemsSource=list.Chunk(lastColumns).ToArray();
+        EmptyPanel.Visibility=list.Length==0?Visibility.Visible:Visibility.Collapsed;
+        if(list.Length==0)EmptyText.Text=string.IsNullOrWhiteSpace(settings.Root)?"Chọn thư mục trong Cài đặt để bắt đầu.":"Không có phim phù hợp trong mục này.";
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>FindVisual<ScrollViewer>(FilmList)?.ScrollToVerticalOffset(offset)));
+    }
+    static T? FindVisual<T>(DependencyObject parent) where T:DependencyObject {for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){var c=VisualTreeHelper.GetChild(parent,i);if(c is T t)return t;var nested=FindVisual<T>(c);if(nested!=null)return nested;}return null;}
+    void ListSizeChanged(object sender,SizeChangedEventArgs e){if(!ready)return;int n=Math.Max(1,(int)Math.Floor(Math.Max(CardWidth,e.NewSize.Width-20)/(CardWidth+12)));if(n!=lastColumns){layoutTimer.Stop();layoutTimer.Start();}}
+    void SearchChanged(object sender,TextChangedEventArgs e){if(ready)Rebuild(false);}
+    void ShowUndone(object sender,RoutedEventArgs e){doneTab=false;Rebuild(false);}
+    void ShowDone(object sender,RoutedEventArgs e){doneTab=true;Rebuild(false);}
+    void SwitchTab(object sender,RoutedEventArgs e){doneTab=!doneTab;Rebuild(false); }
+    void OpenSettings(object sender,RoutedEventArgs e)
+    {
+        var d=new SettingsWindow(settings){Owner=this};if(d.ShowDialog()!=true)return;
+        bool rootChanged=!string.Equals(settings.Root,d.Root,StringComparison.OrdinalIgnoreCase);
+        settings.Root=d.Root;settings.AutoSync=d.AutoSync;settings.FollowExplorer=d.FollowExplorer;settings.Sort=d.Sort;settings.Descending=d.Descending;
+        if(rootChanged){scanCancel?.Cancel();films=[];PathText.Text=settings.Root;explorerSort=null;Rebuild(false);}
+        SaveSettings(true);StartWatcher();ReadExplorerSort();Rebuild(true);RequestScan();
+    }
+    void RefreshClick(object sender,RoutedEventArgs e){if(watcher is null)StartWatcher();ReadExplorerSort();RequestScan();}
+    void OpenRoot(object sender,RoutedEventArgs e){if(string.IsNullOrWhiteSpace(settings.Root)){OpenSettings(sender,e);return;}OpenFolder(settings.Root);}
+    void OpenFilm(object sender,RoutedEventArgs e){if(sender is FrameworkElement{DataContext:Film f})OpenFolder(f.Folder);}
+    void OpenFolder(string path){try{if(!Directory.Exists(path))throw new DirectoryNotFoundException("Thư mục đã đổi tên hoặc không còn tồn tại.");Process.Start(new ProcessStartInfo(path){UseShellExecute=true});}catch(Exception ex){MessageBox.Show(this,ex.Message,"Mở thư mục",MessageBoxButton.OK,MessageBoxImage.Warning);RequestScan();}}
+    void MarkDone(object sender,RoutedEventArgs e)=>SetDone(sender,true);
+    void MarkUndone(object sender,RoutedEventArgs e)=>SetDone(sender,false);
+    void SetDone(object sender,bool value){if(sender is not FrameworkElement{DataContext:Film f})return;bool before=settings.Done.Contains(f.Key);if(before==value)return;if(value)settings.Done.Add(f.Key);else settings.Done.Remove(f.Key);if(!SaveSettings(true)){if(before)settings.Done.Add(f.Key);else settings.Done.Remove(f.Key);return;}Rebuild(true);}
+    void ShowDetails(object sender,MouseButtonEventArgs e)
+    {
+        if(sender is not FrameworkElement{DataContext:Film f})return;
+        var text=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(20),FontSize=14,Text=$"{f.Name}\n\nTên gốc: {f.OriginalTitle}\nMã phim: {f.Id}\nTổng tập phát hành: {f.EpisodeCount?.ToString()??"Chưa rõ"}\nVideo đã tải: {f.VideoCount}\nDung lượng: {Library.Size(f.Bytes)}\nTrạng thái phát hành: {f.Release}\nThể loại: {string.Join(", ",f.Tags)}\nĐơn vị / diễn viên: {string.Join(", ",f.Cast.Select(c=>$"{c.Name} ({c.Role})"))}\nĐánh giá: {(string.IsNullOrEmpty(f.Rating)?"Chưa có":f.Rating)}\n\nNội dung gốc:\n{f.Intro}\n\nThư mục: {f.Folder}\n{f.Warning}"};
+        var d=new Window{Title="Thông tin phim",Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,Width=620,Height=540,Background=(Brush)FindResource("Bg"),Content=new ScrollViewer{Content=text,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},ShowInTaskbar=false};d.ShowDialog();
+    }
+    void ApplyZoom(){PropertyChanged?.Invoke(this,new(nameof(CardWidth)));PropertyChanged?.Invoke(this,new(nameof(CoverHeight)));ZoomText.Text=$"{Math.Round(settings.Zoom/180*100)}%";Rebuild(true);}
+    void ZoomChanged(object sender,RoutedPropertyChangedEventArgs<double> e){if(!ready)return;settings.Zoom=e.NewValue;ApplyZoom();ScheduleSave();}
+    void ZoomOut(object sender,RoutedEventArgs e)=>ZoomSlider.Value=Math.Max(90,ZoomSlider.Value-15);
+    void ZoomIn(object sender,RoutedEventArgs e)=>ZoomSlider.Value=Math.Min(270,ZoomSlider.Value+15);
+    void ListMouseWheel(object sender,MouseWheelEventArgs e){if((Keyboard.Modifiers&ModifierKeys.Control)==0)return;ZoomSlider.Value=Math.Clamp(ZoomSlider.Value+Math.Sign(e.Delta)*15,90,270);e.Handled=true;}
+    void ToggleSidebar(object sender,RoutedEventArgs e){settings.SidebarHidden=!settings.SidebarHidden;ApplySidebar();ScheduleSave();}
+    void ApplySidebar(){bool hide=full||settings.SidebarHidden;Sidebar.Visibility=hide?Visibility.Collapsed:Visibility.Visible;SidebarColumn.Width=new GridLength(hide?0:230);QuickTab.Visibility=hide?Visibility.Visible:Visibility.Collapsed;}
+    void FullClick(object sender,RoutedEventArgs e)=>ToggleFull();
+    void ToggleFull(){if(!full){beforeFull=WindowState;full=true;WindowState=WindowState.Normal;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;WindowState=WindowState.Maximized;FullButton.Content="⤢";}else{full=false;WindowState=WindowState.Normal;ResizeMode=ResizeMode.CanResize;WindowStyle=WindowStyle.SingleBorderWindow;WindowState=beforeFull;FullButton.Content="⛶";}ApplySidebar();}
+    void WindowKeyDown(object sender,KeyEventArgs e){if(e.Key==Key.F11||(e.Key==Key.Escape&&full)){ToggleFull();e.Handled=true;}else if(e.Key==Key.F5){RefreshClick(sender,e);e.Handled=true;}else if(e.Key==Key.F&&(Keyboard.Modifiers&ModifierKeys.Control)!=0){SearchBox.Focus();SearchBox.SelectAll();e.Handled=true;}}
+    void PosterLoaded(object sender,RoutedEventArgs e){if(sender is Image image)LoadPoster(image);}
+    void PosterUnloaded(object sender,RoutedEventArgs e){if(sender is Image image){image.Tag=null;image.Source=null;}}
+    void PosterChanged(object sender,DependencyPropertyChangedEventArgs e){if(sender is Image image&&image.IsLoaded)LoadPoster(image);}
+    async void LoadPoster(Image image)
+    {
+        image.Source=null;var token=new object();image.Tag=token;
+        if(image.DataContext is not Film f||string.IsNullOrEmpty(f.Poster))return;
+        await imageSlots.WaitAsync();
+        try {
+            if(closing||!image.IsLoaded||!ReferenceEquals(image.Tag,token))return;
+            var bitmap=await Task.Run(()=>Decode(f.Poster));
+            if(!closing&&image.IsLoaded&&ReferenceEquals(image.Tag,token))image.Source=bitmap;
+        }catch{}finally{imageSlots.Release();}
+    }
+    static BitmapImage? Decode(string path){try{using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);var b=new BitmapImage();b.BeginInit();b.CacheOption=BitmapCacheOption.OnLoad;b.DecodePixelWidth=400;b.StreamSource=stream;b.EndInit();b.Freeze();return b;}catch{return null;}}
+}
