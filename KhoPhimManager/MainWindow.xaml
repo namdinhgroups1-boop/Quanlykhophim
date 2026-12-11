@@ -17,6 +17,7 @@
               <Button Style="{StaticResource RoundButton}" ToolTip="Mở link phim gốc (chuột phải: sao chép)" Click="OpenLink" PreviewMouseRightButtonUp="CopyLink" Visibility="{Binding Id, Converter={x:Static local:LinkVisibilityConverter.Instance}}"><TextBlock Text="&#xE71B;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="#205F9E"/></Button>
               <Button Style="{StaticResource RoundButton}" ToolTip="Đã thực hiện" AutomationProperties.Name="Đã thực hiện" Click="MarkDone"><TextBlock Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="#237B43"/></Button>
               <Button Style="{StaticResource RoundButton}" ToolTip="Chưa thực hiện" AutomationProperties.Name="Chưa thực hiện" Click="MarkUndone"><TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="#A96012"/></Button>
+              <Button Style="{StaticResource RoundButton}" ToolTip="Không thực hiện" AutomationProperties.Name="Không thực hiện" Click="MarkSkipped"><TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="#B73C3C"/></Button>
             </StackPanel></Viewbox>
           </Grid>
           <Grid.Clip><MultiBinding Converter="{x:Static local:RoundedClip.Instance}"><Binding RelativeSource="{RelativeSource Self}" Path="ActualWidth"/><Binding RelativeSource="{RelativeSource Self}" Path="ActualHeight"/><Binding Path="DataContext.LookRadius" RelativeSource="{RelativeSource AncestorType=Window}"/></MultiBinding></Grid.Clip>
@@ -29,6 +30,22 @@
         <Trigger SourceName="PosterArea" Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Actions" Property="Visibility" Value="Visible"/></Trigger>
       </DataTemplate.Triggers>
     </DataTemplate>
+    <DataTemplate x:Key="FilmRow" DataType="{x:Type local:Film}">
+      <Border Background="{DynamicResource Bg}" Margin="0,0,0,4" Padding="7" CornerRadius="5">
+        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Border Width="40" Height="60" Background="{DynamicResource Panel}" Cursor="Hand" MouseLeftButtonUp="ShowDetails" ToolTip="{Binding Name}"><Image Stretch="UniformToFill" Loaded="PosterLoaded" Unloaded="PosterUnloaded" DataContextChanged="PosterChanged"/></Border>
+          <StackPanel Grid.Column="1" Margin="7,0" VerticalAlignment="Center"><TextBlock Text="{Binding Name}" TextWrapping="Wrap" ToolTip="{Binding Name}" MouseLeftButtonUp="ShowDetails" Cursor="Hand" FontSize="{Binding DataContext.TitleSize,RelativeSource={RelativeSource AncestorType=Window}}"/><WrapPanel><TextBlock Text="{Binding Release}" Visibility="{Binding DataContext.ReleaseVisibility,RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,0,8,0"/><TextBlock Text="{Binding CountLabel}" Visibility="{Binding DataContext.CountVisibility,RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,0,8,0"/><TextBlock Text="{Binding SizeLabel}" Visibility="{Binding DataContext.SizeVisibility,RelativeSource={RelativeSource AncestorType=Window}}"/></WrapPanel></StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+              <Button Padding="7,5" Margin="2,0" Background="{DynamicResource Panel}" ToolTip="Mở thư mục phim" AutomationProperties.Name="Mở thư mục phim" Click="OpenFilm"><TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="{DynamicResource TextBrush}"/></Button>
+              <Button Padding="7,5" Margin="2,0" Background="{DynamicResource Panel}" ToolTip="Mở link phim gốc (chuột phải: sao chép)" Click="OpenLink" PreviewMouseRightButtonUp="CopyLink" Visibility="{Binding Id, Converter={x:Static local:LinkVisibilityConverter.Instance}}"><TextBlock Text="&#xE71B;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="#205F9E"/></Button>
+              <Button Padding="7,5" Margin="2,0" Background="{DynamicResource Panel}" ToolTip="Đã thực hiện" AutomationProperties.Name="Đã thực hiện" Click="MarkDone"><TextBlock Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="#237B43"/></Button>
+              <Button Padding="7,5" Margin="2,0" Background="{DynamicResource Panel}" ToolTip="Chưa thực hiện" AutomationProperties.Name="Chưa thực hiện" Click="MarkUndone"><TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="#A96012"/></Button>
+              <Button Padding="7,5" Margin="2,0" Background="{DynamicResource Panel}" ToolTip="Không thực hiện" AutomationProperties.Name="Không thực hiện" Click="MarkSkipped"><TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="#B73C3C"/></Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="FilmGridRow"><ItemsControl ItemsSource="{Binding}" ItemTemplate="{StaticResource FilmCard}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel></ItemsControl></DataTemplate>
   </Window.Resources>
   <Grid Margin="12">
     <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="230"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -36,9 +53,10 @@
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <StackPanel>
         <TextBlock Text="KHO PHIM" FontWeight="Bold" FontSize="22" Foreground="{DynamicResource Accent}" Margin="12,10,0,4"/>
-        <TextBlock Text="MANAGER  /  V1.1" Foreground="{StaticResource Muted}" FontSize="11" Margin="12,0,0,24"/>
+        <TextBlock Text="MANAGER  /  V1.1.1" Foreground="{StaticResource Muted}" FontSize="11" Margin="12,0,0,24"/>
         <Button x:Name="UndoneTab" Click="ShowUndone" Margin="0,0,0,8" HorizontalContentAlignment="Left"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="◷  Phim chưa thực hiện" FontSize="13"/><TextBlock x:Name="UndoneCount" Grid.Column="1" Text="0" Foreground="{DynamicResource Accent}"/></Grid></Button>
         <Button x:Name="DoneTab" Click="ShowDone" Margin="0,0,0,8"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="✓  Phim đã thực hiện" FontSize="13"/><TextBlock x:Name="DoneCount" Grid.Column="1" Text="0" Foreground="#9BE1AD"/></Grid></Button>
+        <Button x:Name="SkippedTab" Click="ShowSkipped" Margin="0,0,0,8"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="⊘  Phim không thực hiện" FontSize="13"/><TextBlock x:Name="SkippedCount" Grid.Column="1" Text="0" Foreground="#E78787"/></Grid></Button>
       </StackPanel>
       <StackPanel Grid.Row="2" Margin="8,0,8,8">
         <TextBlock x:Name="DiskText" Text="Dung lượng ổ đĩa" Foreground="{StaticResource Muted}" FontSize="13"/>
@@ -66,7 +84,7 @@
           <TextBox x:Name="SearchBox" ToolTip="Tìm tên thư mục hoặc tên phim gốc" TextChanged="SearchChanged" Margin="0,0,12,0" VerticalContentAlignment="Center"/>
           <TextBlock Text="Tìm kiếm tên phim..." Foreground="#95897F" IsHitTestVisible="False" Margin="10,0,0,0" VerticalAlignment="Center"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
           <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-            <Button Content="−" ToolTip="Thu nhỏ ảnh bìa" Click="ZoomOut" Padding="8,4"/><Slider x:Name="ZoomSlider" Width="115" Minimum="90" Maximum="270" TickFrequency="15" IsSnapToTickEnabled="True" Value="180" ValueChanged="ZoomChanged" Margin="7,0" VerticalAlignment="Center"/><Button Content="+" ToolTip="Phóng to ảnh bìa" Click="ZoomIn" Padding="8,4"/><TextBlock x:Name="ZoomText" Width="49" Text="100%" VerticalAlignment="Center" TextAlignment="Right" FontSize="12"/>
+            <Button Content="−" ToolTip="Thu nhỏ ảnh bìa" Click="ZoomOut" Padding="8,4"/><Slider x:Name="ZoomSlider" Width="115" Minimum="75" Maximum="270" TickFrequency="15" IsSnapToTickEnabled="True" Value="180" ValueChanged="ZoomChanged" Margin="7,0" VerticalAlignment="Center"/><Button Content="+" ToolTip="Phóng to ảnh bìa" Click="ZoomIn" Padding="8,4"/><TextBlock x:Name="ZoomText" Width="68" Text="100%" VerticalAlignment="Center" TextAlignment="Right" FontSize="12"/>
           </StackPanel>
         </Grid>
         <DockPanel Grid.Row="2" Margin="0,0,0,14">
@@ -74,10 +92,10 @@
           <TextBlock x:Name="PathText" Text="Chưa chọn thư mục kho phim" Foreground="{StaticResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
         <Grid Grid.Row="3">
-          <ListBox x:Name="FilmList" Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" SizeChanged="ListSizeChanged" PreviewMouseWheel="ListMouseWheel">
-            <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/><Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="Focusable" Value="False"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
+          <ListBox x:Name="FilmList" ItemTemplate="{StaticResource FilmGridRow}" Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" SizeChanged="ListSizeChanged" PreviewMouseWheel="ListMouseWheel">
+            <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Focusable" Value="False"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter HorizontalAlignment="Stretch"/></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
             <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
-            <ListBox.ItemTemplate><DataTemplate><ItemsControl ItemsSource="{Binding}" ItemTemplate="{StaticResource FilmCard}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel></ItemsControl></DataTemplate></ListBox.ItemTemplate>
+            
           </ListBox>
           <StackPanel x:Name="EmptyPanel" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"><TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" Foreground="#A29485" FontSize="38" HorizontalAlignment="Center"/><TextBlock x:Name="EmptyText" Text="Chọn thư mục trong Cài đặt để bắt đầu." Foreground="{StaticResource Muted}" FontSize="14" Margin="0,15,0,0"/></StackPanel>
         </Grid>

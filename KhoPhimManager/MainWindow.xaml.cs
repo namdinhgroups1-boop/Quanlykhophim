@@ -21,7 +21,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     readonly SemaphoreSlim imageSlots=new(4);
     FileSystemWatcher? watcher;
     CancellationTokenSource? scanCancel;
-    bool ready,closing,scanning,pending,doneTab,full;
+    bool ready,closing,scanning,pending,full;
+    int activeTab;
+    bool ListMode=>settings.Zoom<=75;
     WindowState beforeFull;
     (string Sort,bool Descending)? explorerSort;
     int lastColumns;
@@ -83,8 +85,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if(closing||!ReferenceEquals(sender,watcher))return;
         // Fallback for file systems without stable directory IDs and without metadata ID.
         var old=films.FirstOrDefault(f=>f.Folder.Equals(e.OldFullPath,StringComparison.OrdinalIgnoreCase));
-        if(old!=null&&old.Key.StartsWith("path:",StringComparison.Ordinal)&&settings.Done.Contains(old.Key)){
-            settings.Done.Remove(old.Key);settings.Done.Add("path:"+Path.GetFullPath(e.FullPath).ToUpperInvariant());ScheduleSave();
+        if(old!=null&&old.Key.StartsWith("path:",StringComparison.Ordinal)&&settings.Status(old.Key)!=0){
+            int status=settings.Status(old.Key);settings.SetStatus(old.Key,0);settings.SetStatus("path:"+Path.GetFullPath(e.FullPath).ToUpperInvariant(),status);ScheduleSave();
         }
         QueueScan();
     }));
@@ -110,18 +112,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     static bool Equivalent(Film[] a,Film[] b){if(a.Length!=b.Length)return false;for(int i=0;i<a.Length;i++){var x=a[i];var y=b[i];if((x with{Tags=y.Tags,Cast=y.Cast})!=y||!x.Tags.SequenceEqual(y.Tags)||!x.Cast.SequenceEqual(y.Cast))return false;}return true;}
     void ReadExplorerSort(){if(!ready||closing)return;var next=settings.FollowExplorer?ExplorerSort.Read(settings.Root):null;if(next!=explorerSort){explorerSort=next;Rebuild(true);}else UpdateSortLabel();}
     void UpdateSortLabel(){var s=explorerSort??(settings.Sort,settings.Descending);string label=s.Item1 switch{"created"=>"Ngày tạo","modified"=>"Ngày sửa đổi","size"=>"Dung lượng",_=>"Tên thư mục"};SortLabel.Text=$"{(explorerSort.HasValue?"Explorer · ":"")}{label} {(s.Item2?"↓":"↑")}";}
-    void UpdateStats(ScanResult? result=null){int done=films.Count(f=>settings.Done.Contains(f.Key));DoneCount.Text=done.ToString();UndoneCount.Text=(films.Length-done).ToString();TotalsText.Text=$"{films.Length} phim  ·  {Library.Size(films.Sum(f=>f.Bytes))}";if(result!=null){DiskText.Text=result.Available.HasValue?$"{Library.Size(result.Available.Value)} trống":"Dung lượng ổ đĩa: —";DiskBar.Value=result.Total is >0 && result.Available.HasValue?Math.Clamp((1-(double)result.Available.Value/result.Total.Value)*100,0,100):0;}}
+    void UpdateStats(ScanResult? result=null){int done=films.Count(f=>settings.Status(f.Key)==1), skipped=films.Count(f=>settings.Status(f.Key)==2);DoneCount.Text=done.ToString();SkippedCount.Text=skipped.ToString();UndoneCount.Text=(films.Length-done-skipped).ToString();TotalsText.Text=$"{films.Length} phim  ·  {Library.Size(films.Sum(f=>f.Bytes))}";if(result!=null){DiskText.Text=result.Available.HasValue?$"{Library.Size(result.Available.Value)} trống":"Dung lượng ổ đĩa: —";DiskBar.Value=result.Total is >0 && result.Available.HasValue?Math.Clamp((1-(double)result.Available.Value/result.Total.Value)*100,0,100):0;}}
     void Rebuild(bool preserveScroll)
     {
         if(!ready||closing)return;
         var brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(settings.Look.Panel));
-        UndoneTab.Background=doneTab?Brushes.Transparent:brush;DoneTab.Background=doneTab?brush:Brushes.Transparent;
-        Heading.Text=doneTab?"Phim đã thực hiện":"Phim chưa thực hiện";QuickTab.Content=doneTab?"Chưa thực hiện":"Đã thực hiện";
+        UndoneTab.Background=activeTab==0?brush:Brushes.Transparent;DoneTab.Background=activeTab==1?brush:Brushes.Transparent;SkippedTab.Background=activeTab==2?brush:Brushes.Transparent;
+        string[] labels=["Phim chưa thực hiện","Phim đã thực hiện","Phim không thực hiện"]; Heading.Text=labels[activeTab];QuickTab.Content=labels[(activeTab+1)%3];
         var s=explorerSort??(settings.Sort,settings.Descending);UpdateSortLabel();UpdateStats();
-        var list=Library.Sort(films.Where(f=>settings.Done.Contains(f.Key)==doneTab&&Library.Matches(f,SearchBox.Text)),s.Item1,s.Item2);
+        var list=Library.Sort(films.Where(f=>settings.Status(f.Key)==activeTab&&Library.Matches(f,SearchBox.Text)),s.Item1,s.Item2);
         var sv=FindVisual<ScrollViewer>(FilmList);double offset=preserveScroll?(sv?.VerticalOffset??0):0;
         double available=Math.Max(CardWidth,FilmList.ActualWidth-20);lastColumns=Math.Max(1,(int)Math.Floor(available/(CardWidth+settings.Look.Spacing)));
-        FilmList.ItemsSource=list.Chunk(lastColumns).ToArray();
+        FilmList.ItemTemplate=(DataTemplate)FindResource(ListMode?"FilmRow":"FilmGridRow");
+        FilmList.ItemsSource=ListMode?(System.Collections.IEnumerable)list:list.Chunk(lastColumns).ToArray();
         EmptyPanel.Visibility=list.Length==0?Visibility.Visible:Visibility.Collapsed;
         if(list.Length==0)EmptyText.Text=string.IsNullOrWhiteSpace(settings.Root)?"Chọn thư mục trong Cài đặt để bắt đầu.":"Không có phim phù hợp trong mục này.";
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>FindVisual<ScrollViewer>(FilmList)?.ScrollToVerticalOffset(offset)));
@@ -129,14 +132,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     static T? FindVisual<T>(DependencyObject parent) where T:DependencyObject {for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){var c=VisualTreeHelper.GetChild(parent,i);if(c is T t)return t;var nested=FindVisual<T>(c);if(nested!=null)return nested;}return null;}
     void ListSizeChanged(object sender,SizeChangedEventArgs e){if(!ready)return;int n=Math.Max(1,(int)Math.Floor(Math.Max(CardWidth,e.NewSize.Width-20)/(CardWidth+settings.Look.Spacing)));if(n!=lastColumns){layoutTimer.Stop();layoutTimer.Start();}}
     void SearchChanged(object sender,TextChangedEventArgs e){if(ready)Rebuild(false);}
-    void ShowUndone(object sender,RoutedEventArgs e){doneTab=false;Rebuild(false);}
-    void ShowDone(object sender,RoutedEventArgs e){doneTab=true;Rebuild(false);}
-    void SwitchTab(object sender,RoutedEventArgs e){doneTab=!doneTab;Rebuild(false); }
+    void ShowUndone(object sender,RoutedEventArgs e){activeTab=0;Rebuild(false);}
+    void ShowDone(object sender,RoutedEventArgs e){activeTab=1;Rebuild(false);}
+    void ShowSkipped(object sender,RoutedEventArgs e){activeTab=2;Rebuild(false);}
+    void SwitchTab(object sender,RoutedEventArgs e){activeTab=(activeTab+1)%3;Rebuild(false); }
     void OpenSettings(object sender,RoutedEventArgs e)
     {
         var d=new SettingsWindow(settings){Owner=this};if(d.ShowDialog()!=true)return;
         bool rootChanged=!string.Equals(settings.Root,d.Root,StringComparison.OrdinalIgnoreCase);
-        settings.Root=d.Root;settings.AutoSync=d.AutoSync;settings.FollowExplorer=d.FollowExplorer;settings.Sort=d.Sort;settings.Descending=d.Descending;settings.Look=d.Look;settings.IconPath=d.IconPath;settings.TranslationProvider=d.Provider;settings.TranslationModel=d.Model;settings.AutoTranslate=d.AutoTranslate;settings.FetchOnline=d.FetchOnline;ApplyAppearance();ApplySidebar();
+        settings.Root=d.Root;settings.AutoSync=d.AutoSync;settings.FollowExplorer=d.FollowExplorer;settings.Sort=d.Sort;settings.Descending=d.Descending;settings.Look=d.Look;settings.IconPath=d.IconPath;settings.TranslationProvider=d.Provider;settings.TranslationModel=d.Model;settings.ApiBase=d.ApiBase;settings.AutoTranslate=d.AutoTranslate;settings.FetchOnline=d.FetchOnline;ApplyAppearance();ApplySidebar();
         if(rootChanged){scanCancel?.Cancel();films=[];PathText.Text=settings.Root;explorerSort=null;Rebuild(false);}
         SaveSettings(true);StartWatcher();ReadExplorerSort();Rebuild(true);RequestScan();
     }
@@ -144,14 +148,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     void OpenRoot(object sender,RoutedEventArgs e){if(string.IsNullOrWhiteSpace(settings.Root)){OpenSettings(sender,e);return;}OpenFolder(settings.Root);}
     void OpenFilm(object sender,RoutedEventArgs e){if(sender is FrameworkElement{DataContext:Film f})OpenFolder(f.Folder);}
     void OpenFolder(string path){try{if(!Directory.Exists(path))throw new DirectoryNotFoundException("Thư mục đã đổi tên hoặc không còn tồn tại.");Process.Start(new ProcessStartInfo(path){UseShellExecute=true});}catch(Exception ex){MessageBox.Show(this,ex.Message,"Mở thư mục",MessageBoxButton.OK,MessageBoxImage.Warning);RequestScan();}}
-    void MarkDone(object sender,RoutedEventArgs e)=>SetDone(sender,true);
-    void MarkUndone(object sender,RoutedEventArgs e)=>SetDone(sender,false);
-    void SetDone(object sender,bool value){if(sender is not FrameworkElement{DataContext:Film f})return;bool before=settings.Done.Contains(f.Key);if(before==value)return;if(value)settings.Done.Add(f.Key);else settings.Done.Remove(f.Key);if(!SaveSettings(true)){if(before)settings.Done.Add(f.Key);else settings.Done.Remove(f.Key);return;}Rebuild(true);}
+    void MarkDone(object sender,RoutedEventArgs e)=>Mark(sender,1);
+    void MarkUndone(object sender,RoutedEventArgs e)=>Mark(sender,0);
+    void MarkSkipped(object sender,RoutedEventArgs e)=>Mark(sender,2);
+    void Mark(object sender,int value){if(sender is not FrameworkElement{DataContext:Film f})return;int before=settings.Status(f.Key);if(before==value)return;settings.SetStatus(f.Key,value);if(!SaveSettings(true)){settings.SetStatus(f.Key,before);return;}Rebuild(true);}
     void ApplyAppearance(){
         settings.Look.Normalize(); var a=settings.Look;
         foreach(var pair in new[]{("Bg",a.Background),("Panel",a.Panel),("Accent",a.Accent),("TextBrush",a.Text),("TipBg",a.TipBackground),("TipFg",a.TipText)})
             Application.Current.Resources[pair.Item1]=new SolidColorBrush((Color)ColorConverter.ConvertFromString(pair.Item2));
         foreach(var prop in new[]{nameof(LookRadius),nameof(PosterRadius),nameof(CardMargin),nameof(TabWidth),nameof(TitleSize),nameof(TitleHeight),nameof(InfoSize),nameof(CountVisibility),nameof(SizeVisibility),nameof(ReleaseVisibility),nameof(HoverBrush)}) PropertyChanged?.Invoke(this,new(prop));
+        Application.Current.Resources["ScrollWidth"]=a.ScrollWidth;
         Icon=IconTools.Load(settings.IconPath)??IconTools.DefaultIcon();
     }
     void OpenLink(object sender,RoutedEventArgs e){if(sender is FrameworkElement{DataContext:Film f})LinkTools.Open(f.Id,this);e.Handled=true;}
@@ -163,11 +169,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         e.Handled=true;
         new DetailWindow(f,films,settings,settings.Done){Owner=this}.ShowDialog();
     }
-    void ApplyZoom(){PropertyChanged?.Invoke(this,new(nameof(CardWidth)));PropertyChanged?.Invoke(this,new(nameof(CoverHeight)));ZoomText.Text=$"{Math.Round(settings.Zoom/180*100)}%";Rebuild(true);}
+    void ApplyZoom(){PropertyChanged?.Invoke(this,new(nameof(CardWidth)));PropertyChanged?.Invoke(this,new(nameof(CoverHeight)));ZoomText.Text=ListMode?"Danh sách":$"{Math.Round(settings.Zoom/180*100)}%";Rebuild(true);}
     void ZoomChanged(object sender,RoutedPropertyChangedEventArgs<double> e){if(!ready)return;settings.Zoom=e.NewValue;ApplyZoom();ScheduleSave();}
-    void ZoomOut(object sender,RoutedEventArgs e)=>ZoomSlider.Value=Math.Max(90,ZoomSlider.Value-15);
+    void ZoomOut(object sender,RoutedEventArgs e)=>ZoomSlider.Value=Math.Max(75,ZoomSlider.Value-15);
     void ZoomIn(object sender,RoutedEventArgs e)=>ZoomSlider.Value=Math.Min(270,ZoomSlider.Value+15);
-    void ListMouseWheel(object sender,MouseWheelEventArgs e){if((Keyboard.Modifiers&ModifierKeys.Control)==0)return;ZoomSlider.Value=Math.Clamp(ZoomSlider.Value+Math.Sign(e.Delta)*15,90,270);e.Handled=true;}
+    void ListMouseWheel(object sender,MouseWheelEventArgs e){if((Keyboard.Modifiers&ModifierKeys.Control)==0)return;ZoomSlider.Value=Math.Clamp(ZoomSlider.Value+Math.Sign(e.Delta)*15,75,270);e.Handled=true;}
     void ToggleSidebar(object sender,RoutedEventArgs e){settings.SidebarHidden=!settings.SidebarHidden;ApplySidebar();ScheduleSave();}
     void ApplySidebar(){bool hide=full||settings.SidebarHidden;Sidebar.Visibility=hide?Visibility.Collapsed:Visibility.Visible;SidebarColumn.Width=new GridLength(hide?0:settings.Look.SidebarWidth);QuickTab.Visibility=hide?Visibility.Visible:Visibility.Collapsed;}
     void FullClick(object sender,RoutedEventArgs e)=>ToggleFull();

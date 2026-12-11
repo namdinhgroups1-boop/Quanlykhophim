@@ -6,6 +6,7 @@ public sealed class Settings
     public Appearance Look {get;set;}=new();
     public string IconPath {get;set;}="";
     public string TranslationProvider {get;set;}="none";
+    public string ApiBase {get;set;}="";
     public string TranslationModel {get;set;}="gemini-2.5-flash";
     public bool AutoTranslate {get;set;}
     public bool FetchOnline {get;set;}
@@ -20,6 +21,9 @@ public sealed class Settings
     public double Width {get;set;}=1250;
     public double Height {get;set;}=800;
     public HashSet<string> Done {get;set;}=new(StringComparer.Ordinal);
+    public HashSet<string> Skipped {get;set;}=new(StringComparer.Ordinal);
+    public int Status(string key)=>Done.Contains(key)?1:Skipped.Contains(key)?2:0;
+    public void SetStatus(string key,int status){Done.Remove(key);Skipped.Remove(key);if(status==1)Done.Add(key);else if(status==2)Skipped.Add(key);}
     public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KhoPhimManager");
     public static string FilePath => Path.Combine(DataDirectory,"settings.json");
     public static Settings Load(string? file=null) {
@@ -27,7 +31,7 @@ public sealed class Settings
         foreach(string candidate in new[]{file,file+".bak"}) try {
             if(!File.Exists(candidate)) continue;
             var s=JsonSerializer.Deserialize<Settings>(File.ReadAllText(candidate))??new Settings();
-            s.Look??=new(); s.Look.Normalize(); s.IconPath??=""; s.TranslationModel??="gemini-2.5-flash"; s.TranslationProvider??="none"; s.Root??=""; s.Done??=new(); s.Zoom=double.IsFinite(s.Zoom)?Math.Clamp(s.Zoom,90,270):180;
+            s.Look??=new(); s.Look.Normalize(); s.IconPath??=""; s.TranslationModel??="gemini-2.5-flash"; s.TranslationProvider??="none"; s.Root??=""; s.Done??=new(); s.Skipped??=new(); s.Skipped.ExceptWith(s.Done); s.ApiBase??=""; s.Zoom=double.IsFinite(s.Zoom)?Math.Clamp(s.Zoom,75,270):180;
             if(s.Sort is not ("name" or "modified" or "created" or "size")) s.Sort="name";
             return s;
         } catch(IOException) { } catch(UnauthorizedAccessException) { } catch(JsonException) { }

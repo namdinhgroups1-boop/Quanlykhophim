@@ -50,5 +50,12 @@ try {
     var online=FilmOnline.ParsePage("<div>简介：陈默 &amp; 伙伴</div><a>69</a>");Assert(online.Intro=="陈默 & 伙伴"&&online.Seasons.Length==0,"Description and no guessed seasons");
     var structured=FilmOnline.ParsePage("""<script type="application/ld+json">{"@type":"TVSeries","description":"简介","containsSeason":[{"seasonNumber":2,"url":"https://hongguoduanju.com/detail?series_id=123"}]}</script>""");Assert(structured.Seasons.Length==1&&structured.Seasons[0].Id=="123","Read explicit structured season");
     Assert(FilmOnline.Key("a","bc")!=FilmOnline.Key("ab","c"),"Translation cache source identity");
+    Assert(migrated.Status(f.Key)==1&&migrated.Skipped.Count==0,"Legacy done preserved, skipped empty");
+    migrated.SetStatus(f.Key,2);migrated.Zoom=75;migrated.Look.ScrollWidth=4;migrated.ApiBase="https://example.invalid/v1";migrated.Save(legacy);
+    var upgraded=Settings.Load(legacy);Assert(upgraded.Status(f.Key)==2&&!upgraded.Done.Contains(f.Key)&&upgraded.Zoom==75&&upgraded.Look.ScrollWidth==4&&upgraded.ApiBase=="https://example.invalid/v1","Persist skipped list mode and API settings");
+    upgraded.SetStatus(f.Key,0);Assert(upgraded.Status(f.Key)==0&&!upgraded.Skipped.Contains(f.Key),"Restore skipped film to pending");
+    Assert(FilmOnline.CustomBase("https://example.invalid/v1/")=="https://example.invalid/v1","Normalize custom HTTPS endpoint");
+    bool rejected=false;try{FilmOnline.CustomBase("http://example.invalid/v1");}catch(IOException){rejected=true;}Assert(rejected,"Reject insecure custom endpoint");
+    upgraded.Look.ScrollWidth=100;upgraded.Look.Normalize();Assert(upgraded.Look.ScrollWidth==12,"Scrollbar width bounds");
     Console.WriteLine($"All {checks} checks passed.");
 } finally { Directory.Delete(temp,true); }

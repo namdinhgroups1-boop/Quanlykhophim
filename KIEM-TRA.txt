@@ -1,8 +1,6 @@
-Kho Phim Manager v1.1 — báo cáo kiểm tra
-- Đã mở ZIP mã nguồn v1.0 và sử dụng Library.cs đã sửa lỗi tìm kiếm.
-- Giữ nguyên tên EXE, thư mục cài đặt LocalAppData, thuật toán identity và cấu trúc Done; bổ sung trường cấu hình với mặc định tương thích.
-- Đã kiểm tra XML/XAML/csproj well-formed, tên các event handler XAML tồn tại trong code-behind, YAML đọc được; không tương đương biên dịch XAML/C#.
-- 23 bài kiểm thử console đã viết (16 cũ + 7 mới), chưa chạy vì môi trường không có SDK .NET/Windows. Workflow chạy trước publish.
-- Chưa kiểm tra giao diện thực tế, DPAPI/shortcut, HTTP từ app Windows, API Key thật, chất lượng bản dịch, tương thích toàn bộ cấu trúc Hongguo hoặc các mùa chưa công bố.
-- Không triển khai yêu cầu 14: downloader.
-- Cần thử trên bản portable mới: mở cài đặt cũ, so sánh số phim đã thực hiện, đổi tên folder, kiểm tra Tooltip dài, thử các màu/font/zoom, đổi icon và shortcut, click poster và 4 nút hover, mở link và copy, thử cache/không có mạng, cấu hình API và dịch 1 phim trước.
+Kho Phim Manager v1.1.1 — kiểm tra
+- Sửa trực tiếp từ mã nguồn ZIP v1.1.
+- 29 lệnh Assert trong bộ test console, gồm kiểm thử trạng thái thứ ba, tương thích trạng thái cũ, URL HTTPS, lưu cài đặt list view và giới hạn thanh cuộn. Chưa chạy C# vì không có SDK .NET/Windows.
+- Kiểm tra XML/XAML, sự tồn tại của event handler, YAML và ZIP ở mức tĩnh; không thay thế biên dịch.
+- Chưa kiểm thử GUI, API thật hoặc publish Windows. GitHub chạy test trước khi publish.
+- Không triển khai yêu cầu 14.
