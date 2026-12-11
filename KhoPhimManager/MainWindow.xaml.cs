@@ -25,6 +25,17 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     WindowState beforeFull;
     (string Sort,bool Descending)? explorerSort;
     int lastColumns;
+    public double LookRadius=>settings.Look.Radius;
+    public CornerRadius PosterRadius=>new(LookRadius);
+    public Thickness CardMargin=>new(0,0,settings.Look.Spacing,settings.Look.Spacing+8);
+    public double TabWidth=>Math.Max(150,settings.Look.SidebarWidth-50);
+    public double TitleSize=>settings.Look.TitleSize;
+    public double TitleHeight=>Math.Ceiling(TitleSize*1.35)*settings.Look.TitleLines;
+    public double InfoSize=>settings.Look.InfoSize;
+    public Visibility CountVisibility=>settings.Look.ShowCount?Visibility.Visible:Visibility.Collapsed;
+    public Visibility SizeVisibility=>settings.Look.ShowSize?Visibility.Visible:Visibility.Collapsed;
+    public Visibility ReleaseVisibility=>settings.Look.ShowRelease?Visibility.Visible:Visibility.Collapsed;
+    public Brush HoverBrush=>new SolidColorBrush(Color.FromArgb((byte)(settings.Look.HoverOpacity*255),0,0,0));
     public double CardWidth=>settings.Zoom;
     public double CoverHeight=>settings.Zoom*1.5;
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -42,7 +53,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         Width=double.IsFinite(settings.Width)?Math.Clamp(settings.Width,MinWidth,Math.Max(MinWidth,SystemParameters.WorkArea.Width)):1250;
         Height=double.IsFinite(settings.Height)?Math.Clamp(settings.Height,MinHeight,Math.Max(MinHeight,SystemParameters.WorkArea.Height)):800;
         if(settings.Maximized) WindowState=WindowState.Maximized;
-        ZoomSlider.Value=settings.Zoom; ready=true; ApplySidebar(); ApplyZoom();
+        ApplyAppearance(); ZoomSlider.Value=settings.Zoom; ready=true; ApplySidebar(); ApplyZoom();
         PathText.Text=string.IsNullOrWhiteSpace(settings.Root)?"Chưa chọn thư mục kho phim":settings.Root;
         StartWatcher(); poll.Start(); sortPoll.Start(); ReadExplorerSort(); RequestScan();
     }
@@ -103,20 +114,20 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     void Rebuild(bool preserveScroll)
     {
         if(!ready||closing)return;
-        var brush=new SolidColorBrush(Color.FromRgb(66,53,43));
+        var brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(settings.Look.Panel));
         UndoneTab.Background=doneTab?Brushes.Transparent:brush;DoneTab.Background=doneTab?brush:Brushes.Transparent;
         Heading.Text=doneTab?"Phim đã thực hiện":"Phim chưa thực hiện";QuickTab.Content=doneTab?"Chưa thực hiện":"Đã thực hiện";
         var s=explorerSort??(settings.Sort,settings.Descending);UpdateSortLabel();UpdateStats();
         var list=Library.Sort(films.Where(f=>settings.Done.Contains(f.Key)==doneTab&&Library.Matches(f,SearchBox.Text)),s.Item1,s.Item2);
         var sv=FindVisual<ScrollViewer>(FilmList);double offset=preserveScroll?(sv?.VerticalOffset??0):0;
-        double available=Math.Max(CardWidth,FilmList.ActualWidth-20);lastColumns=Math.Max(1,(int)Math.Floor(available/(CardWidth+12)));
+        double available=Math.Max(CardWidth,FilmList.ActualWidth-20);lastColumns=Math.Max(1,(int)Math.Floor(available/(CardWidth+settings.Look.Spacing)));
         FilmList.ItemsSource=list.Chunk(lastColumns).ToArray();
         EmptyPanel.Visibility=list.Length==0?Visibility.Visible:Visibility.Collapsed;
         if(list.Length==0)EmptyText.Text=string.IsNullOrWhiteSpace(settings.Root)?"Chọn thư mục trong Cài đặt để bắt đầu.":"Không có phim phù hợp trong mục này.";
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>FindVisual<ScrollViewer>(FilmList)?.ScrollToVerticalOffset(offset)));
     }
     static T? FindVisual<T>(DependencyObject parent) where T:DependencyObject {for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){var c=VisualTreeHelper.GetChild(parent,i);if(c is T t)return t;var nested=FindVisual<T>(c);if(nested!=null)return nested;}return null;}
-    void ListSizeChanged(object sender,SizeChangedEventArgs e){if(!ready)return;int n=Math.Max(1,(int)Math.Floor(Math.Max(CardWidth,e.NewSize.Width-20)/(CardWidth+12)));if(n!=lastColumns){layoutTimer.Stop();layoutTimer.Start();}}
+    void ListSizeChanged(object sender,SizeChangedEventArgs e){if(!ready)return;int n=Math.Max(1,(int)Math.Floor(Math.Max(CardWidth,e.NewSize.Width-20)/(CardWidth+settings.Look.Spacing)));if(n!=lastColumns){layoutTimer.Stop();layoutTimer.Start();}}
     void SearchChanged(object sender,TextChangedEventArgs e){if(ready)Rebuild(false);}
     void ShowUndone(object sender,RoutedEventArgs e){doneTab=false;Rebuild(false);}
     void ShowDone(object sender,RoutedEventArgs e){doneTab=true;Rebuild(false);}
@@ -125,7 +136,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         var d=new SettingsWindow(settings){Owner=this};if(d.ShowDialog()!=true)return;
         bool rootChanged=!string.Equals(settings.Root,d.Root,StringComparison.OrdinalIgnoreCase);
-        settings.Root=d.Root;settings.AutoSync=d.AutoSync;settings.FollowExplorer=d.FollowExplorer;settings.Sort=d.Sort;settings.Descending=d.Descending;
+        settings.Root=d.Root;settings.AutoSync=d.AutoSync;settings.FollowExplorer=d.FollowExplorer;settings.Sort=d.Sort;settings.Descending=d.Descending;settings.Look=d.Look;settings.IconPath=d.IconPath;settings.TranslationProvider=d.Provider;settings.TranslationModel=d.Model;settings.AutoTranslate=d.AutoTranslate;settings.FetchOnline=d.FetchOnline;ApplyAppearance();ApplySidebar();
         if(rootChanged){scanCancel?.Cancel();films=[];PathText.Text=settings.Root;explorerSort=null;Rebuild(false);}
         SaveSettings(true);StartWatcher();ReadExplorerSort();Rebuild(true);RequestScan();
     }
@@ -136,11 +147,21 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     void MarkDone(object sender,RoutedEventArgs e)=>SetDone(sender,true);
     void MarkUndone(object sender,RoutedEventArgs e)=>SetDone(sender,false);
     void SetDone(object sender,bool value){if(sender is not FrameworkElement{DataContext:Film f})return;bool before=settings.Done.Contains(f.Key);if(before==value)return;if(value)settings.Done.Add(f.Key);else settings.Done.Remove(f.Key);if(!SaveSettings(true)){if(before)settings.Done.Add(f.Key);else settings.Done.Remove(f.Key);return;}Rebuild(true);}
+    void ApplyAppearance(){
+        settings.Look.Normalize(); var a=settings.Look;
+        foreach(var pair in new[]{("Bg",a.Background),("Panel",a.Panel),("Accent",a.Accent),("TextBrush",a.Text),("TipBg",a.TipBackground),("TipFg",a.TipText)})
+            Application.Current.Resources[pair.Item1]=new SolidColorBrush((Color)ColorConverter.ConvertFromString(pair.Item2));
+        foreach(var prop in new[]{nameof(LookRadius),nameof(PosterRadius),nameof(CardMargin),nameof(TabWidth),nameof(TitleSize),nameof(TitleHeight),nameof(InfoSize),nameof(CountVisibility),nameof(SizeVisibility),nameof(ReleaseVisibility),nameof(HoverBrush)}) PropertyChanged?.Invoke(this,new(prop));
+        Icon=IconTools.Load(settings.IconPath)??IconTools.DefaultIcon();
+    }
+    void OpenLink(object sender,RoutedEventArgs e){if(sender is FrameworkElement{DataContext:Film f})LinkTools.Open(f.Id,this);e.Handled=true;}
+    void CopyLink(object sender,MouseButtonEventArgs e){if(sender is FrameworkElement{DataContext:Film f})LinkTools.Copy(f.Id,this);e.Handled=true;}
     void ShowDetails(object sender,MouseButtonEventArgs e)
     {
-        if(sender is not FrameworkElement{DataContext:Film f})return;
-        var text=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(20),FontSize=14,Text=$"{f.Name}\n\nTên gốc: {f.OriginalTitle}\nMã phim: {f.Id}\nTổng tập phát hành: {f.EpisodeCount?.ToString()??"Chưa rõ"}\nVideo đã tải: {f.VideoCount}\nDung lượng: {Library.Size(f.Bytes)}\nTrạng thái phát hành: {f.Release}\nThể loại: {string.Join(", ",f.Tags)}\nĐơn vị / diễn viên: {string.Join(", ",f.Cast.Select(c=>$"{c.Name} ({c.Role})"))}\nĐánh giá: {(string.IsNullOrEmpty(f.Rating)?"Chưa có":f.Rating)}\n\nNội dung gốc:\n{f.Intro}\n\nThư mục: {f.Folder}\n{f.Warning}"};
-        var d=new Window{Title="Thông tin phim",Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,Width=620,Height=540,Background=(Brush)FindResource("Bg"),Content=new ScrollViewer{Content=text,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},ShowInTaskbar=false};d.ShowDialog();
+        if(e.Handled||sender is not FrameworkElement{DataContext:Film f})return;
+        for(DependencyObject? p=e.OriginalSource as DependencyObject;p!=null&&p!=sender;p=p is Visual?VisualTreeHelper.GetParent(p):LogicalTreeHelper.GetParent(p)) if(p is Button)return;
+        e.Handled=true;
+        new DetailWindow(f,films,settings,settings.Done){Owner=this}.ShowDialog();
     }
     void ApplyZoom(){PropertyChanged?.Invoke(this,new(nameof(CardWidth)));PropertyChanged?.Invoke(this,new(nameof(CoverHeight)));ZoomText.Text=$"{Math.Round(settings.Zoom/180*100)}%";Rebuild(true);}
     void ZoomChanged(object sender,RoutedPropertyChangedEventArgs<double> e){if(!ready)return;settings.Zoom=e.NewValue;ApplyZoom();ScheduleSave();}
@@ -148,7 +169,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     void ZoomIn(object sender,RoutedEventArgs e)=>ZoomSlider.Value=Math.Min(270,ZoomSlider.Value+15);
     void ListMouseWheel(object sender,MouseWheelEventArgs e){if((Keyboard.Modifiers&ModifierKeys.Control)==0)return;ZoomSlider.Value=Math.Clamp(ZoomSlider.Value+Math.Sign(e.Delta)*15,90,270);e.Handled=true;}
     void ToggleSidebar(object sender,RoutedEventArgs e){settings.SidebarHidden=!settings.SidebarHidden;ApplySidebar();ScheduleSave();}
-    void ApplySidebar(){bool hide=full||settings.SidebarHidden;Sidebar.Visibility=hide?Visibility.Collapsed:Visibility.Visible;SidebarColumn.Width=new GridLength(hide?0:230);QuickTab.Visibility=hide?Visibility.Visible:Visibility.Collapsed;}
+    void ApplySidebar(){bool hide=full||settings.SidebarHidden;Sidebar.Visibility=hide?Visibility.Collapsed:Visibility.Visible;SidebarColumn.Width=new GridLength(hide?0:settings.Look.SidebarWidth);QuickTab.Visibility=hide?Visibility.Visible:Visibility.Collapsed;}
     void FullClick(object sender,RoutedEventArgs e)=>ToggleFull();
     void ToggleFull(){if(!full){beforeFull=WindowState;full=true;WindowState=WindowState.Normal;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;WindowState=WindowState.Maximized;FullButton.Content="⤢";}else{full=false;WindowState=WindowState.Normal;ResizeMode=ResizeMode.CanResize;WindowStyle=WindowStyle.SingleBorderWindow;WindowState=beforeFull;FullButton.Content="⛶";}ApplySidebar();}
     void WindowKeyDown(object sender,KeyEventArgs e){if(e.Key==Key.F11||(e.Key==Key.Escape&&full)){ToggleFull();e.Handled=true;}else if(e.Key==Key.F5){RefreshClick(sender,e);e.Handled=true;}else if(e.Key==Key.F&&(Keyboard.Modifiers&ModifierKeys.Control)!=0){SearchBox.Focus();SearchBox.SelectAll();e.Handled=true;}}

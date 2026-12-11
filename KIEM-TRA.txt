@@ -1,11 +1,8 @@
-XML OK: KhoPhimManager/App.xaml
-XML OK: KhoPhimManager/KhoPhimManager.csproj
-XML OK: KhoPhimManager/MainWindow.xaml
-Event handlers found: MainWindow.xaml (24)
-XML OK: KhoPhimManager/SettingsWindow.xaml
-Event handlers found: SettingsWindow.xaml (2)
-XML OK: Tests/Tests.csproj
-YAML OK: .github/workflows/build.yml
-All C# files readable as UTF-8 (not a compile check).
-All 10 keys from supplied Series.json sample represented in reader.
-NOT RUN: .NET compilation, C# console tests, Windows GUI, runtime Explorer integration; no dotnet SDK or Windows here.
+Kho Phim Manager v1.1 — báo cáo kiểm tra
+- Đã mở ZIP mã nguồn v1.0 và sử dụng Library.cs đã sửa lỗi tìm kiếm.
+- Giữ nguyên tên EXE, thư mục cài đặt LocalAppData, thuật toán identity và cấu trúc Done; bổ sung trường cấu hình với mặc định tương thích.
+- Đã kiểm tra XML/XAML/csproj well-formed, tên các event handler XAML tồn tại trong code-behind, YAML đọc được; không tương đương biên dịch XAML/C#.
+- 23 bài kiểm thử console đã viết (16 cũ + 7 mới), chưa chạy vì môi trường không có SDK .NET/Windows. Workflow chạy trước publish.
+- Chưa kiểm tra giao diện thực tế, DPAPI/shortcut, HTTP từ app Windows, API Key thật, chất lượng bản dịch, tương thích toàn bộ cấu trúc Hongguo hoặc các mùa chưa công bố.
+- Không triển khai yêu cầu 14: downloader.
+- Cần thử trên bản portable mới: mở cài đặt cũ, so sánh số phim đã thực hiện, đổi tên folder, kiểm tra Tooltip dài, thử các màu/font/zoom, đổi icon và shortcut, click poster và 4 nút hover, mở link và copy, thử cache/không có mạng, cấu hình API và dịch 1 phim trước.

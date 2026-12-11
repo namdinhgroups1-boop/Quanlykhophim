@@ -3,6 +3,12 @@ using System.Text.Json;
 namespace KhoPhimManager;
 public sealed class Settings
 {
+    public Appearance Look {get;set;}=new();
+    public string IconPath {get;set;}="";
+    public string TranslationProvider {get;set;}="none";
+    public string TranslationModel {get;set;}="gemini-2.5-flash";
+    public bool AutoTranslate {get;set;}
+    public bool FetchOnline {get;set;}
     public string Root {get;set;}="";
     public double Zoom {get;set;}=180;
     public string Sort {get;set;}="name";
@@ -21,7 +27,7 @@ public sealed class Settings
         foreach(string candidate in new[]{file,file+".bak"}) try {
             if(!File.Exists(candidate)) continue;
             var s=JsonSerializer.Deserialize<Settings>(File.ReadAllText(candidate))??new Settings();
-            s.Root??=""; s.Done??=new(); s.Zoom=double.IsFinite(s.Zoom)?Math.Clamp(s.Zoom,90,270):180;
+            s.Look??=new(); s.Look.Normalize(); s.IconPath??=""; s.TranslationModel??="gemini-2.5-flash"; s.TranslationProvider??="none"; s.Root??=""; s.Done??=new(); s.Zoom=double.IsFinite(s.Zoom)?Math.Clamp(s.Zoom,90,270):180;
             if(s.Sort is not ("name" or "modified" or "created" or "size")) s.Sort="name";
             return s;
         } catch(IOException) { } catch(UnauthorizedAccessException) { } catch(JsonException) { }
