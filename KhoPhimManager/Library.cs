@@ -87,7 +87,28 @@ public static class Library
             _=>descending?films.OrderByDescending(f=>f.Name,nameComparer):films.OrderBy(f=>f.Name,nameComparer)
         }; return ordered.ThenBy(f=>f.Name,nameComparer).ThenBy(f=>f.Folder,StringComparer.OrdinalIgnoreCase).ToArray();
     }
-    public static bool Matches(Film f,string text) { var cmp=CultureInfo.GetCultureInfo("vi-VN").CompareInfo; return string.IsNullOrWhiteSpace(text)||cmp.IndexOf(f.Name,text,CompareOptions.IgnoreCase|CompareOptions.IgnoreNonSpace)>=0||cmp.IndexOf(f.OriginalTitle,text,CompareOptions.IgnoreCase|CompareOptions.IgnoreNonSpace)>=0; }
+    private static string NormalizeSearch(string value)
+    {
+        var result = new System.Text.StringBuilder();
+        foreach (char c in value.Normalize(System.Text.NormalizationForm.FormD))
+        {
+            var category = CharUnicodeInfo.GetUnicodeCategory(c);
+            if (category == UnicodeCategory.NonSpacingMark ||
+                category == UnicodeCategory.SpacingCombiningMark ||
+                category == UnicodeCategory.EnclosingMark) continue;
+            result.Append(c == 'đ' ? 'd' : c == 'Đ' ? 'D' : c);
+        }
+        return result.ToString().Normalize(System.Text.NormalizationForm.FormC);
+    }
+
+    public static bool Matches(Film f, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return true;
+        string query = NormalizeSearch(text.Trim());
+        if (query.Length == 0) return false;
+        return NormalizeSearch(f.Name).Contains(query, StringComparison.OrdinalIgnoreCase)
+            || NormalizeSearch(f.OriginalTitle).Contains(query, StringComparison.OrdinalIgnoreCase);
+    }
 }
 static class Identity
 {
