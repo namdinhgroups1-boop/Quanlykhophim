@@ -3,6 +3,12 @@ using System.Text.RegularExpressions;
 namespace KhoPhimManager;
 
 public sealed record NamePreference(string? ManualTitle=null,string? QueueTitle=null,string? UnqueuedTitle=null,string? LastFolderName=null,bool ManualFolder=false);
+public sealed class RenameTransactionException : IOException
+{
+    public bool RollbackSucceeded {get;}
+    public bool AccessIssue {get;}
+    public RenameTransactionException(string message,Exception inner,bool restored,bool access):base(message,inner){RollbackSucceeded=restored;AccessIssue=access;}
+}
 public static class FilmNaming
 {
     public static (int? Number,string Body) Numbered(string name)
@@ -26,7 +32,7 @@ public static class FilmNaming
         return n>0?(m.Groups[1].Value.Trim(),n):(title,null);
     }
     public static int? Season(Film f){
-        var explicitSeason=Split(f.OriginalTitle).Season??Split(f.Name).Season??Split(f.MetadataFolder).Season??Split(Translated(f)??"").Season;
+        var explicitSeason=Split(f.Name).Season??Split(f.OriginalTitle).Season??Split(f.MetadataFolder).Season??Split(Translated(f)??"").Season;
         if(explicitSeason.HasValue)return explicitSeason;
         var legacy=Split(f.Name,true).Season;
         // Old names may end in a bare part number; exclude year-like large numbers.
@@ -61,16 +67,27 @@ public static class FilmNaming
     // LastFolderName is the committed on-disk name, not the API translation.
     public static bool ObserveName(Film f,Settings s){
         s.Names.TryGetValue(f.Key,out var pref);
-        if(pref?.LastFolderName==f.Name)return false;
+        if(pref?.LastFolderName==f.Name){
+            if(!pref.ManualFolder&&IsLocalName(f)){
+                s.Names[f.Key]=new NamePreference(LocalBase(f),null,null,f.Name,true);return true;
+            }
+            return false;
+        }
         bool external=pref?.LastFolderName!=null;
         // Migrate existing user overrides conservatively if the actual folder disagrees.
         if(!external&&pref!=null&&(!string.IsNullOrWhiteSpace(pref.ManualTitle)||!string.IsNullOrWhiteSpace(pref.QueueTitle)))external=Desired(f,s)!=f.Name;
         if(external){
             if(pref?.LastFolderName is string old&&Numbered(old).Number is int n&&Numbered(f.Name).Number!=n)s.ReleasedNumbers.Add(n);
             s.Names[f.Key]=new NamePreference(Split(f.Name,Season(f).HasValue).Base,null,null,f.Name,true);
-        }else s.Names[f.Key]=(pref??new()) with{LastFolderName=f.Name};
+        }else {
+            // On migration/new observation, protect already named Vietnamese folders even if
+            // the old settings did not record a rename. Raw Chinese downloads still auto-translate.
+            if(pref==null&&IsLocalName(f))s.Names[f.Key]=new NamePreference(Split(f.Name,Season(f).HasValue).Base,null,null,f.Name,true);
+            else s.Names[f.Key]=(pref??new()) with{LastFolderName=f.Name};
+        }
         return true;
     }
+    static bool IsLocalName(Film f){var body=Numbered(f.Name).Body;return body.Any(char.IsLetter)&&!Regex.IsMatch(body,@"[\u3400-\u9FFF\uF900-\uFAFF]")&&Regex.IsMatch(f.OriginalTitle,@"[\u3400-\u9FFF\uF900-\uFAFF]");}
     public static void RememberName(Film f,string name,Settings s,NamePreference? pref=null){
         if(pref==null)s.Names.TryGetValue(f.Key,out pref);
         s.Names[f.Key]=(pref??new()) with{LastFolderName=name};
@@ -122,6 +139,19 @@ public static class FilmNaming
         if(Regex.IsMatch(result,@"^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)",RegexOptions.IgnoreCase))result="_"+result;
         if(result.Length>200)throw new IOException("Tên thư mục quá dài (tối đa 200 ký tự).");
         return result;
+    }
+    public static string LocalBase(Film f)=>Split(f.Name,Season(f).HasValue).Base;
+    public static (Film Film,string Name)[] SyncNamePlan(Film selected,IEnumerable<Film> all){
+        var title=LocalBase(selected);
+        if(string.IsNullOrWhiteSpace(title))throw new IOException("Không xác định được tên phim chuẩn.");
+        return Related(selected,all).Select(f=>{
+            // Keep the selected folder exactly as it is; preserve the actual prefix of every part.
+            if(f.Folder.Equals(selected.Folder,StringComparison.OrdinalIgnoreCase))return (Film:f,Name:f.Name);
+            var prefix=Regex.Match(f.Name,@"^(?:X\s*-\s*)?(?:\d+\s*[._]\s*)?",RegexOptions.IgnoreCase).Value;
+            var suffix=Regex.Match(Numbered(f.Name).Body,@"[\s:：—–\-]+S\s*\d+\s*$",RegexOptions.IgnoreCase);
+            var season=Season(f);
+            return (Film:f,Name:SafeName(prefix+title+(suffix.Success?suffix.Value:season.HasValue?$" S{season}":"")));
+        }).ToArray();
     }
     public static int FirstFree(IEnumerable<Film> all){
         var used=all.Select(f=>Numbered(f.Name).Number).OfType<int>().ToHashSet();
@@ -178,14 +208,17 @@ public static class FilmNaming
         }
         return result;
     }
-    public static void Move(IReadOnlyList<(Film Film,string Name)> plan)
+    public static void Move(IReadOnlyList<(Film Film,string Name)> plan,bool retry=true,bool skipUnchangedVideoTitles=false)=>Library.WriteDisk(()=>MoveCore(plan,retry,skipUnchangedVideoTitles));
+    static void MoveCore(IReadOnlyList<(Film Film,string Name)> plan,bool retry,bool skipUnchangedVideoTitles)
     {
         var targets=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var moves=new List<(string Old,string New,bool Directory)>();
-        foreach(var item in plan){var old=item.Film.Folder;var next=Path.Combine(Path.GetDirectoryName(old)!,SafeName(item.Name));
+        foreach(var item in plan){var old=item.Film.Folder;var next=Path.Combine(Path.GetDirectoryName(old)!,item.Name==item.Film.Name?item.Name:SafeName(item.Name));
             if(!targets.Add(next))throw new IOException("Hai phần có cùng tên đích: "+next);
             if(!Directory.Exists(old))throw new DirectoryNotFoundException(old);
-            foreach(var video in VideoPlan(item.Film,item.Name,FindMp4(old)))moves.Add(video);
+            // A pure queue/status prefix change should not inspect or touch the MP4 files.
+            if(!skipUnchangedVideoTitles||!string.Equals(VideoTitle(item.Film.Name),VideoTitle(item.Name),StringComparison.Ordinal))
+                foreach(var video in VideoPlan(item.Film,item.Name,FindMp4(old)))moves.Add(video);
             if(!string.Equals(old,next,StringComparison.Ordinal))moves.Add((old,next,true));
         }
         var destinations=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -193,23 +226,39 @@ public static class FilmNaming
         foreach(var m in moves){if(!destinations.Add(m.New)||(!string.Equals(m.Old,m.New,StringComparison.OrdinalIgnoreCase)&&(Directory.Exists(m.New)||File.Exists(m.New))&&!(m.Directory&&movingDirectories.Contains(m.New)&&Directory.Exists(m.New))))throw new IOException("Đã tồn tại thư mục/tệp: "+m.New);
             }
         var completed=new List<(string Old,string New,bool Directory)>();
-        void Execute(string old,string next,bool dir){Rename(old,next,dir);completed.Add((old,next,dir));}
+        void Execute(string old,string next,bool dir){Rename(old,next,dir,retry);completed.Add((old,next,dir));}
         try{
-            foreach(var m in moves.Where(m=>!m.Directory))Execute(m.Old,m.New,false);
+            foreach(var m in moves.Where(m=>!m.Directory)){
+                if(OperatingSystem.IsWindows()&&m.Old.Equals(m.New,StringComparison.OrdinalIgnoreCase)){
+                    var temp=Path.Combine(Path.GetDirectoryName(m.Old)!,".kpm-rename-"+Guid.NewGuid().ToString("N"));
+                    Execute(m.Old,temp,false);Execute(temp,m.New,false);
+                }else Execute(m.Old,m.New,false);
+            }
             var staged=new List<(string Temp,string Target)>();
             // Stage only when another planned directory occupies a destination.
             // Otherwise normal renames keep the original fast path.
-            bool overlap=moves.Any(m=>m.Directory&&!m.Old.Equals(m.New,StringComparison.OrdinalIgnoreCase)&&movingDirectories.Contains(m.New));
+            bool overlap=moves.Any(m=>m.Directory&&movingDirectories.Contains(m.New)&&(OperatingSystem.IsWindows()||!m.Old.Equals(m.New,StringComparison.OrdinalIgnoreCase)));
             foreach(var m in moves.Where(m=>m.Directory)){
                 if(!overlap){Execute(m.Old,m.New,true);continue;}
                 var temp=Path.Combine(Path.GetDirectoryName(m.Old)!,".kpm-rename-"+Guid.NewGuid().ToString("N"));Execute(m.Old,temp,true);staged.Add((temp,m.New));
             }
             foreach(var m in staged)Execute(m.Temp,m.Target,true);
         }
-        catch(Exception ex){var errors=new List<string>();foreach(var move in completed.AsEnumerable().Reverse())try{Rename(move.New,move.Old,move.Directory);}catch(Exception rollback){errors.Add(rollback.Message);}throw new IOException(ex.Message+(errors.Count>0?" | Không khôi phục được một số tên: "+string.Join("; ",errors):" | Các thay đổi đã thực hiện được hoàn tác."),ex);}
+        catch(Exception ex){var errors=new List<string>();foreach(var move in completed.AsEnumerable().Reverse())try{Rename(move.New,move.Old,move.Directory,retry);}catch(Exception rollback){errors.Add(rollback.Message);}throw new RenameTransactionException(ex.Message+(errors.Count>0?" | Không khôi phục được một số tên: "+string.Join("; ",errors):" | Các thay đổi đã thực hiện được hoàn tác."),ex,errors.Count==0,IsAccessIssue(ex));}
     }
-    static void Rename(string old,string next,bool directory){
-        void MovePath(string a,string b){if(directory)Directory.Move(a,b);else File.Move(a,b);}
-        if(OperatingSystem.IsWindows()&&string.Equals(old,next,StringComparison.OrdinalIgnoreCase)){var temp=Path.Combine(Path.GetDirectoryName(old)!,".kpm-rename-"+Guid.NewGuid().ToString("N"));MovePath(old,temp);try{MovePath(temp,next);}catch{MovePath(temp,old);throw;}}else MovePath(old,next);
+    static bool IsAccessIssue(Exception ex)=>ex is UnauthorizedAccessException||(ex is IOException&&((ex.HResult&0xFFFF) is 5 or 32 or 33))||(ex.InnerException!=null&&IsAccessIssue(ex.InnerException));
+    static void Rename(string old,string next,bool directory,bool retry){
+        void MovePath(string a,string b){
+            int[] delays=[100,250,500,1000,1500];
+            for(int attempt=0;;attempt++){
+                try{if(directory)Directory.Move(a,b);else File.Move(a,b);return;}
+                catch(Exception ex) when(retry&&attempt<delays.Length&&IsAccessIssue(ex)){Thread.Sleep(delays[attempt]);}
+                catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
+                    var code=ex.HResult&0xFFFF;
+                    throw new IOException($"Không đổi được {(directory?"thư mục":"tệp")}: {a} → {b} (mã Windows {code}). {ex.Message}"+(IsAccessIssue(ex)?" | Đóng video/Explorer đang mở thư mục này, kiểm tra quyền đổi tên và thử lại.":""),ex);
+                }
+            }
+        }
+        MovePath(old,next);
     }
 }

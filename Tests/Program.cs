@@ -161,5 +161,45 @@ try {
     Assert(FilmNaming.Desired(qRestored,qs)==qBack&&File.Exists(Path.Combine(qRestored.Folder,"Kiểm thử D S1.mp4")),"Restore from skipped without assigning a queue number");
     var oldScroll=Path.Combine(temp,"scroll-old.json");File.WriteAllText(oldScroll,JsonSerializer.Serialize(new Settings{LayoutVersion=22,Look=new Appearance{ScrollWidth=12}}));
     Assert(Settings.Load(oldScroll).Look.ScrollWidth==4&&Settings.Load(oldScroll).LayoutVersion==23,"Migrate previous thick scrollbar setting to 4 DIP");
+    // V2.3.1: sync actual selected title, keep every part's number, skip marker and S suffix.
+    var ns1=Make("07. Tên cũ S1","同步测试第一季","23101");
+    var ns2=Make("07. Tên chuẩn S2","同步测试第二季","23102");
+    var ns3=Make("Tên cũ khác S3","同步测试第三季","23103");
+    var ns4=Make("X - Tên cũ S4","同步测试第四季","23104");
+    var notRelated=Make("99. Phim ngoài S1","其他测试第一季","23105");
+    Film[] nsAll=[ns1,ns2,ns3,ns4,notRelated];
+    var nsPlan=FilmNaming.SyncNamePlan(ns2,nsAll);
+    Assert(nsPlan.Length==4&&nsPlan.Single(x=>x.Film.Key==ns1.Key).Name=="07. Tên chuẩn S1"&&nsPlan.Single(x=>x.Film.Key==ns2.Key).Name==ns2.Name&&nsPlan.Single(x=>x.Film.Key==ns3.Key).Name=="Tên chuẩn S3"&&nsPlan.Single(x=>x.Film.Key==ns4.Key).Name=="X - Tên chuẩn S4","Sync name without renumbering, changing skip prefix, or including unrelated film");
+    FilmNaming.Move(nsPlan);
+    foreach(var item in nsPlan){var path=Path.Combine(queueRoot,item.Name);Assert(Directory.Exists(path)&&File.Exists(Path.Combine(path,FilmNaming.VideoTitle(item.Name)+".mp4")),"Sync folder and MP4: "+item.Name);}
+    var syncState=new Settings();var nsRead=Library.Read(Path.Combine(queueRoot,"07. Tên chuẩn S1"),CancellationToken.None);
+    FilmNaming.RememberName(nsRead,nsRead.Name,syncState,new NamePreference("Tên chuẩn",ManualFolder:true));
+    Assert(FilmNaming.Desired(nsRead,syncState)==nsRead.Name,"Synced name is authoritative across scan");
+    var existingLocal=Make("Tên đã sửa S1","迁移测试第一季","23106");
+    Assert(FilmNaming.ObserveName(existingLocal,syncState)&&syncState.Names[existingLocal.Key].ManualFolder&&FilmNaming.Desired(existingLocal,syncState)==existingLocal.Name,"Migration protects existing local folder title");
+    var prefixOnly=Make("61. Chỉ đổi số S1","数字测试第一季","23107");
+    FilmNaming.Move(new[]{(prefixOnly,"62. Chỉ đổi số S1")},skipUnchangedVideoTitles:true);
+    Assert(File.Exists(Path.Combine(queueRoot,"62. Chỉ đổi số S1","01.mp4")),"Queue-only transaction leaves video file untouched");
+    // Windows file sharing: wait for an internal reader to finish before entering writer.
+    using(var readStarted=new ManualResetEventSlim())using(var releaseRead=new ManualResetEventSlim()){
+        var reader=Task.Run(()=>Library.ReadDisk(()=>{readStarted.Set();if(!releaseRead.Wait(5000))throw new TimeoutException();return true;}));
+        Assert(readStarted.Wait(5000),"Reader holds disk gate");
+        var writer=Task.Run(()=>Library.WriteDisk(()=>{}));
+        bool premature=writer.Wait(120);releaseRead.Set();Task.WaitAll(reader,writer);
+        Assert(!premature,"Writer waits until active reader releases disk gate");
+    }
+    if(OperatingSystem.IsWindows()){
+        var r1=Make("Retry khóa video","锁定重试","23108");
+        var locked=new FileStream(Path.Combine(r1.Folder,"01.mp4"),FileMode.Open,FileAccess.Read,FileShare.Read);
+        var unlock=Task.Run(()=>{Thread.Sleep(350);locked.Dispose();});
+        try{FilmNaming.Move(new[]{(r1,"Retry đã mở khóa")});}finally{locked.Dispose();unlock.GetAwaiter().GetResult();}
+        Assert(File.Exists(Path.Combine(queueRoot,"Retry đã mở khóa","Retry đã mở khóa.mp4")),"Retry succeeds after external file releases sharing lock");
+        var rollbackA=Make("Rollback A","回滚甲","23109");var rollbackB=Make("Rollback B","回滚乙","23110");
+        bool rolledBack=false;
+        using(var hold=new FileStream(Path.Combine(rollbackB.Folder,"01.mp4"),FileMode.Open,FileAccess.Read,FileShare.Read)){
+            try{FilmNaming.Move(new[]{(rollbackA,"Rollback A new"),(rollbackB,"Rollback B new")},retry:false);}catch(RenameTransactionException ex){rolledBack=ex.RollbackSucceeded&&ex.AccessIssue;}
+        }
+        Assert(rolledBack&&File.Exists(Path.Combine(rollbackA.Folder,"01.mp4"))&&File.Exists(Path.Combine(rollbackB.Folder,"01.mp4")),"Locked video rolls back previous file rename without data loss");
+    }
     Console.WriteLine($"All {checks} checks passed.");
 } finally { Directory.Delete(temp,true); }

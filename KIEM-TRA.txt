@@ -1,6 +1,7 @@
-V2.3 — kiểm tra trước phát hành
-- Đã sửa trực tiếp mã nguồn V2.2 theo 8 nhóm yêu cầu.
-- Kiểm tra tĩnh XML/XAML, workflow và ZIP; test hồi quy bổ sung cho số trống, phần mới, chuyển trạng thái, đổi tên thư mục/MP4, cỡ thanh cuộn.
-- Không có .NET SDK hoặc WPF Windows tại môi trường tạo gói: chưa chạy bộ test, chưa biên dịch EXE và chưa xác minh giao diện thực tế. GitHub Actions chạy Tests trước khi publish.
-- Kiểm thử Windows: 4 nút trạng thái từ 3 tab, Xếp hàng/Bỏ xếp hàng, xếp hàng lại số trống, S mới không tự nhận số, star, chuột phải tên, badge góc dưới trái và đỏ khi >1 video, cuộn tại tab và chi tiết/cài đặt. Kiểm tra đổi tên ngoài Windows rồi mở lại.
-- Nên thử trên bản sao kho phim và sao lưu LocalAppData trước khi chạy kho thật.
+V2.3.1 — kiểm tra trước phát hành
+- Nền tảng: ZIP mã nguồn V2.3 được gửi trong cuộc trò chuyện; sửa trực tiếp các file hiện có.
+- Thay đổi: chờ quét kết thúc, khóa đọc/ghi, thử lại lỗi chia sẻ tệp, chuyển trạng thái không đổi tên không cần quét, dồn số hoãn khi thư mục khác bị khóa, bảo vệ tên thật, bỏ sửa tên tay, Đồng bộ name, căn sao.
+- Bổ sung test tên chuẩn giữ số/S/X, MP4, tên local, thay số không đụng MP4, khóa đọc/ghi, retry và hoàn tác khi file bị khóa Windows.
+- Kiểm tra tĩnh XML/XAML, handler sự kiện, workflow và ZIP. Chưa chạy test .NET, chưa biên dịch EXE, chưa chạy WPF Windows (không có SDK, mạng tải SDK không khả dụng).
+- GitHub Actions chạy Tests trước publish. Nếu build xanh vẫn cần test giao diện và lỗi khóa trên máy thực tế; không bảo đảm khắc phục khóa/quyền do phần mềm ngoài hoặc hệ điều hành.
+- Thử trên bản sao kho và sao lưu LocalAppData trước khi chạy kho thật.

@@ -26,17 +26,23 @@ public static class Library
     static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase) { ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".m4v", ".ts", ".flv", ".mpeg", ".mpg", ".m2ts", ".3gp" };
     static readonly EnumerationOptions SafeOptions = new() { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint, RecurseSubdirectories = false };
     public static string Size(long bytes) { double b = bytes; string[] units = ["B", "KB", "MB", "GB", "TB"]; int i = 0; while (b >= 1024 && i < units.Length-1) { b /= 1024; i++; } return $"{b:0.#} {units[i]}"; }
-    public static ScanResult Scan(string root, CancellationToken ct)
+    // All internal folder scans and image reads share this gate with rename transactions.
+    // Concurrent readers are allowed; a writer waits until every reader has closed its handles.
+    static readonly ReaderWriterLockSlim DiskGate=new(LockRecursionPolicy.SupportsRecursion);
+    public static T ReadDisk<T>(Func<T> read){DiskGate.EnterReadLock();try{return read();}finally{DiskGate.ExitReadLock();}}
+    public static void WriteDisk(Action write){DiskGate.EnterWriteLock();try{write();}finally{DiskGate.ExitWriteLock();}}
+    public static ScanResult Scan(string root,CancellationToken ct)=>ReadDisk(()=>ScanCore(root,ct));
+    static ScanResult ScanCore(string root, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(root)) return new([], "Chưa chọn thư mục kho phim.", null, null);
         if (!Directory.Exists(root)) return new([], "Không tìm thấy thư mục. Kiểm tra ổ đĩa hoặc đường dẫn.", null, null);
-        var films = new List<Film>(); int errors = 0;
-        try { foreach (var folder in Directory.EnumerateDirectories(root, "*", SafeOptions)) { ct.ThrowIfCancellationRequested(); try { films.Add(Read(folder, ct)); } catch (IOException) { errors++; } catch (UnauthorizedAccessException) { errors++; } } }
+        var films = new List<Film>(); int errors = 0, staged = 0;
+        try { foreach (var folder in Directory.EnumerateDirectories(root, "*", SafeOptions)) { ct.ThrowIfCancellationRequested(); if(Path.GetFileName(folder).StartsWith(".kpm-rename-",StringComparison.OrdinalIgnoreCase)){staged++;continue;} try { films.Add(Read(folder, ct)); } catch (IOException) { errors++; } catch (UnauthorizedAccessException) { errors++; } } }
         catch (IOException ex) { return new([], "Không đọc được thư mục: " + ex.Message, null, null); }
         catch (UnauthorizedAccessException ex) { return new([], "Không có quyền đọc: " + ex.Message, null, null); }
         long? free = null, total = null;
         try { var drive = new DriveInfo(Path.GetPathRoot(root)!); free = drive.AvailableFreeSpace; total = drive.TotalSize; } catch { }
-        return new(films.ToArray(), errors == 0 ? "" : $"{errors} thư mục không đọc được.", free, total);
+        return new(films.ToArray(), (errors == 0 ? "" : $"{errors} thư mục không đọc được. ")+(staged==0?"":$"Có {staged} thư mục tạm .kpm-rename- cần kiểm tra/khôi phục trước khi đổi tên tiếp."), free, total);
     }
     static string Text(JsonElement e, string key) => e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
     public static Film Read(string folder, CancellationToken ct)
