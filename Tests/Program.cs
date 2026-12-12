@@ -57,5 +57,32 @@ try {
     Assert(FilmOnline.CustomBase("https://example.invalid/v1/")=="https://example.invalid/v1","Normalize custom HTTPS endpoint");
     bool rejected=false;try{FilmOnline.CustomBase("http://example.invalid/v1");}catch(IOException){rejected=true;}Assert(rejected,"Reject insecure custom endpoint");
     upgraded.Look.ScrollWidth=100;upgraded.Look.Normalize();Assert(upgraded.Look.ScrollWidth==12,"Scrollbar width bounds");
+    var queueRoot=Directory.CreateDirectory(Path.Combine(temp,"queue")).FullName;
+    Film Make(string name,string title,string id){var d=Directory.CreateDirectory(Path.Combine(queueRoot,name)).FullName;File.WriteAllText(Path.Combine(d,"Series.json"),JsonSerializer.Serialize(new{title,id}));File.WriteAllText(Path.Combine(d,"01.mp4"),"video");return Library.Read(d,CancellationToken.None);}
+    var a=Make("15. Ngũ linh căn tu tiên 1","五灵根修仙第一季","901");
+    var b=Make("Ngũ linh căn tu tiên 2","五灵根修仙第二季","902");
+    var c=Make("Ngũ linh căn tu tiên 3","五灵根修仙第三季","903");
+    var other=Make("23. Phim khác","其他影片","904");
+    Film[] all=[a,b,c,other];var group=FilmNaming.Related(b,all);
+    Assert(group.Length==3&&FilmNaming.Season(a)==1&&FilmNaming.Season(c)==3,"Identify related seasons using original title, not episode count");
+    Assert(FilmNaming.QueueNumber(group,all)==15,"Retain existing number from any related season");
+    var plan=group.Select(x=>(Film:x,Name:FilmNaming.Format(15,"Ngũ linh căn tu tiên",FilmNaming.Season(x)))).ToArray();
+    FilmNaming.Move(plan);
+    var queued=Library.Scan(queueRoot,CancellationToken.None).Films;
+    Assert(queued.Count(x=>x.Name.StartsWith("15. Ngũ linh căn tu tiên S"))==3,"Rename all related folders");
+    Assert(queued.Where(x=>x.Name.StartsWith("15.")).All(x=>File.Exists(Path.Combine(x.Folder,"01.mp4"))),"Preserve video files during rename");
+    var restored=queued.Where(x=>x.Name.StartsWith("15.")).Select(x=>(Film:x,Name:FilmNaming.Format(null,"Ngũ linh căn tu tiên",FilmNaming.Season(x)))).ToArray();
+    FilmNaming.Move(restored);
+    var unqueued=Library.Scan(queueRoot,CancellationToken.None).Films;
+    var ungroup=FilmNaming.Related(unqueued.Single(x=>x.Id=="901"),unqueued);
+    Assert(FilmNaming.QueueNumber(ungroup,unqueued)==24,"New queue number after largest existing number");
+    var edit=ungroup.Single(x=>x.Id=="901");
+    upgraded.Names[edit.Key]=new NamePreference("Tu tiên từ ngũ linh căn");
+    Assert(FilmNaming.Desired(edit,upgraded)=="Tu tiên từ ngũ linh căn S1","Manual title preserves season");
+    upgraded.Save(legacy);Assert(Settings.Load(legacy).Names[edit.Key].ManualTitle=="Tu tiên từ ngũ linh căn","Persist manual title");
+    bool collision=false;try{FilmNaming.Move(new[]{(edit,other.Name)});}catch(IOException){collision=true;}
+    Assert(collision&&Directory.Exists(edit.Folder)&&Directory.Exists(other.Folder),"Reject existing destination without deleting data");
+    Assert(FilmNaming.SafeName("A: B / C") == "A B C"&&FilmNaming.SafeName("CON")=="_CON","Sanitize Windows names");
+    Assert(FilmNaming.Format(24,"Phim lẻ",null)=="24. Phim lẻ","No fabricated season for unnumbered single film");
     Console.WriteLine($"All {checks} checks passed.");
 } finally { Directory.Delete(temp,true); }

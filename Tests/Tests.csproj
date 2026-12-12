@@ -5,6 +5,7 @@
     <Compile Include="../KhoPhimManager/Settings.cs" Link="Settings.cs"/>
     <Compile Include="../KhoPhimManager/Appearance.cs" Link="Appearance.cs"/>
     <Compile Include="../KhoPhimManager/FilmOnline.cs" Link="FilmOnline.cs"/>
+    <Compile Include="../KhoPhimManager/FilmNaming.cs" Link="FilmNaming.cs"/>
     <Compile Include="../KhoPhimManager/ExplorerSort.cs" Link="ExplorerSort.cs"/>
   </ItemGroup>
 </Project>

@@ -1,4 +1,17 @@
-# Kho Phim Manager v1.1.1
+# Kho Phim Manager v2.0 — mã nguồn
+
+## V2.0 — phạm vi ba yêu cầu đã chốt
+
+- Cửa sổ chi tiết: poster bên trái; tên dịch lớn phía trên tên Trung, mỗi tên có biểu tượng sao chép; thông số, thể loại, mô tả, thủ vai và các phần bên phải. Chỉ hiển thị thông tin thực sự có trong dữ liệu, không tạo số lượt xem hoặc nút tải giả.
+- Tất cả thẻ phim và danh sách trong ba tab nội bộ hiển thị tên dịch đã lưu. Khi bản dịch có sẵn, ứng dụng đổi tên thư mục thật, giữ số thứ tự và chuẩn hóa phần thành S1, S2… nếu nhận diện được. Bật tự động dịch và cấu hình API trong Cài đặt để dịch các phim chưa có bản dịch; việc này có thể phát sinh phí API. Khi chưa có bản dịch thì dùng tên thư mục hiện có. F5 thử lại khi lỗi dịch/đổi tên.
+- Chuột phải trên poster → Xếp hàng hoặc Bỏ xếp hàng. Xếp hàng giữ số cũ của bất kỳ phần liên quan; nếu không có thì lấy số lớn nhất trong kho + 1. Các phần sử dụng chung tên và số. Xem danh sách đổi tên trước khi xác nhận. Bỏ xếp hàng khôi phục tên dịch của mỗi phần (hoặc tên thủ công / tên trước khi xếp hàng nếu chưa dịch). Không thay số của phim khác. Nếu số cũ xung đột hoặc thư mục đích đã tồn tại, thao tác dừng.
+- Nút ✎ ngay cạnh tên dưới poster (hoặc ở danh sách): sửa tên cơ sở của phim hiện tại, giữ số thứ tự và phần; Enter lưu, Esc hoặc rời ô nhập hủy. Tên thủ công được lưu trong cài đặt và không bị dịch tự động ghi đè. Xếp hàng lại để đồng bộ tên chung cho các phần.
+- Nhận diện phần dựa trên title gốc, hậu tố phần, ID liên quan từ dữ liệu trang đã lưu, và hậu tố số nhỏ trong tên thư mục cũ. Không thể đảm bảo nhận đúng mọi phim thiếu dữ liệu; hãy kiểm tra bản xem trước. Tên không hợp lệ trên Windows được làm sạch, không ghi đè đích trùng. Thư mục được đổi bằng Directory.Move, không xóa video hay sửa Series.json.
+- Không thực hiện yêu cầu 04 và 05 cũ: không thêm cửa sổ tải/gộp, không tích hợp/sửa tab kho Hồng Quả. Nguồn v1.1.1 chỉ có ba tab kho nội bộ; các chức năng của V1.2.2 Preview không nằm trong mã nguồn này.
+
+**An toàn:** Sao lưu kho phim và `%LOCALAPPDATA%\KhoPhimManager` trước khi chạy, nên thử với bản sao nhỏ trước vì V2.0 có thể tự đổi tên thư mục khi có bản dịch. Không chạy đồng thời nhiều phiên bản hoặc đổi tên khi phần mềm khác đang xử lý phim. Không có cơ chế đảm bảo khóa được mọi tác vụ của ứng dụng bên ngoài.
+
+**Trạng thái:** Mã nguồn đã chỉnh sửa; chưa chạy được .NET/WPF, chưa tạo EXE hoặc xác nhận API thật. GitHub Actions được cấu hình chạy test rồi mới build portable win-x64. Các mục bên dưới mô tả hướng dẫn và chức năng được kế thừa từ V1.1.1.
 
 Ứng dụng quản lý kho phim offline trên Windows 10 (22H2) / Windows 11 x64, viết bằng C# + WPF (.NET 10). Không tích hợp downloader số 14, không yêu cầu Python; quản lý kho offline, chỉ gọi mạng khi bật hoặc chủ động dùng chức năng lấy thông tin/dịch. Mỗi thư mục con trực tiếp của kho là một phim; chương trình chỉ đọc thư mục và dữ liệu gốc.
 
@@ -8,17 +21,17 @@
 2. Mở repo → Code (Mã) → Add file (Thêm tệp) → Upload files (Tải tệp lên). Kéo **nội dung bên trong** thư mục mã nguồn (thư mục `KhoPhimManager`, `Tests`, tệp `README.md`) vào, không kéo cả thư mục bọc ngoài. Commit changes (Cam kết thay đổi). Gitignore là tùy chọn.
 3. Nếu `.github` bị báo ẩn, bỏ qua khi tải. Trên repo chọn Add file → Create new file (Tạo tệp mới). Nhập tên `.github/workflows/build.yml`. Mở tệp `build.yml` trong `.github/workflows` ở máy bằng Notepad (hoặc dùng bản workflow tải riêng), sao chép toàn bộ rồi dán vào GitHub. Commit changes. Cần đặt đúng ở thư mục gốc repo, không đặt trong `KhoPhimManager/`.
 4. Vào tab Actions (Hành động) → Build Kho Phim Manager Windows. Workflow tự chạy khi push lên main/master. Hoặc bấm Run workflow → chọn main → Run workflow. Nếu repo mới bị tắt Actions, bật trong Settings → Actions → General theo quyền repo.
-5. Mở lượt chạy. Bước test phải thành công trước khi build. Khi toàn bộ lượt chạy xanh, kéo xuống Artifacts (Tệp tạo tác) → `KhoPhimManager-v1.1.1-Windows-x64`.
-6. Giải nén ZIP tải về. GitHub có thể bọc thêm một ZIP bên ngoài: giải nén tiếp `KhoPhimManager-v1.1.1-win-x64.zip`. Chạy `KhoPhimManager.exe` trong thư mục đã giải nén. **Không tách riêng EXE khỏi các DLL cùng thư mục.** Không cần cài .NET hay Python vì gói tự chứa runtime. Đây là bản portable, không phải Setup.exe. Bản chưa ký số; kiểm tra nguồn và không tắt bảo mật Windows.
+5. Mở lượt chạy. Bước test phải thành công trước khi build. Khi toàn bộ lượt chạy xanh, kéo xuống Artifacts (Tệp tạo tác) → `KhoPhimManager-v2.0-Windows-x64`.
+6. Giải nén ZIP tải về. GitHub có thể bọc thêm một ZIP bên ngoài: giải nén tiếp `KhoPhimManager-v2.0-win-x64.zip`. Chạy `KhoPhimManager.exe` trong thư mục đã giải nén. **Không tách riêng EXE khỏi các DLL cùng thư mục.** Không cần cài .NET hay Python vì gói tự chứa runtime. Đây là bản portable, không phải Setup.exe. Bản chưa ký số; kiểm tra nguồn và không tắt bảo mật Windows.
 
 Nếu build lỗi, mở bước màu đỏ, sao chép phần log lỗi đầu tiên (có tên tệp và số dòng) để sửa chính xác. Không tự thay phiên bản SDK hoặc thư viện hàng loạt.
 
 ## Nâng cấp từ bản v1.0/v1.1 đang chạy ổn
 
 1. Thoát phiên bản đang mở. Mở Win+R, nhập `%LOCALAPPDATA%\KhoPhimManager`, sao lưu toàn bộ thư mục này ra nơi khác (đặc biệt settings.json và settings.json.bak). Không xóa dữ liệu kho phim.
-2. Trong repo `Quanlykhophim` hiện tại, tải đè toàn bộ nội dung thư mục `KhoPhimManager`, `Tests`, `README.md`, `KIEM-TRA.txt` từ ZIP v1.1.1, đúng cấp thư mục. Các file C# mới và thư mục `Assets` phải có đầy đủ. Giữ nguyên `.gitignore` cũ hoặc bỏ qua nếu không có.
-3. Mở `.github/workflows/build.yml` đang có trên repo, nhấn Edit, dán nội dung file workflow v1.1.1 trong ZIP (hoặc bản tải riêng), commit. Nếu workflow chưa tồn tại thì tạo theo bước 3 ở trên.
-4. Chạy Actions trên commit mới nhất (không Re-run jobs của commit v1.0). Khi thành công tải artifact v1.1.1; giải nén vào thư mục MỚI, không ghi đè bản đang chạy. Chạy v1.1.1. Ứng dụng dùng cùng LocalAppData và cùng định danh phim như v1.0. Không chạy hai bản đồng thời. Nếu muốn quay về bản cũ, đóng v1.1.1 rồi phục hồi bản sao lưu cài đặt nếu cần.
+2. Trong repo `Quanlykhophim` hiện tại, tải đè toàn bộ nội dung thư mục `KhoPhimManager`, `Tests`, `README.md`, `KIEM-TRA.txt` từ ZIP v2.0, đúng cấp thư mục. Các file C# mới và thư mục `Assets` phải có đầy đủ. Giữ nguyên `.gitignore` cũ hoặc bỏ qua nếu không có.
+3. Mở `.github/workflows/build.yml` đang có trên repo, nhấn Edit, dán nội dung file workflow v2.0 trong ZIP (hoặc bản tải riêng), commit. Nếu workflow chưa tồn tại thì tạo theo bước 3 ở trên.
+4. Chạy Actions trên commit mới nhất (không Re-run jobs của commit v1.0). Khi thành công tải artifact v2.0; giải nén vào thư mục MỚI, không ghi đè bản đang chạy. Chạy v2.0. Ứng dụng dùng cùng LocalAppData và cùng định danh phim như v1.0. Không chạy hai bản đồng thời. Nếu muốn quay về bản cũ, đóng v2.0 rồi phục hồi bản sao lưu cài đặt nếu cần.
 
 ## Tính năng v1.1.1 (yêu cầu 1–13)
 

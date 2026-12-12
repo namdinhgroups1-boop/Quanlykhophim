@@ -19,7 +19,13 @@ public static class FilmOnline
     static void Store<T>(string name,T value){var p=CachePath(name);Directory.CreateDirectory(Path.GetDirectoryName(p)!);var temp=p+"."+Guid.NewGuid().ToString("N")+".tmp";try{File.WriteAllText(temp,JsonSerializer.Serialize(value));File.Move(temp,p,true);}finally{if(File.Exists(temp))File.Delete(temp);}}
     public static PageInfo? CachedPage(string id){var p=Url(id)==null?null:Load<PageInfo>("page-"+Key(id));return p?.Intro!=null&&p.Seasons!=null?p:null;}
     public static Translation? CachedTranslation(string title,string intro)=>Load<Translation>("vi-"+Key(title,intro));
-    public static void SaveTranslation(string title,string intro,Translation t)=>Store("vi-"+Key(title,intro),t);
+    public static string? CachedTitle(string title,string intro,string id){
+        if(string.IsNullOrWhiteSpace(title))return null;
+        var page=CachedPage(id);
+        var t=Load<Translation>("title-"+Key(title))??(string.IsNullOrWhiteSpace(page?.Intro)?null:CachedTranslation(title,page.Intro))??CachedTranslation(title,intro);
+        return string.IsNullOrWhiteSpace(t?.Title)?null:t.Title;
+    }
+    public static void SaveTranslation(string title,string intro,Translation t){Store("vi-"+Key(title,intro),t);Store("title-"+Key(title),t);}
     static string Clean(string s)=>Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(s,"<[^>]+>"," ")),@"\s+"," ").Trim();
     // Extract only explicitly identified description / season fields. Never infer season count from episode links.
     public static PageInfo ParsePage(string html)

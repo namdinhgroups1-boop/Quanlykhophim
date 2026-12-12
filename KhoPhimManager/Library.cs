@@ -9,6 +9,8 @@ namespace KhoPhimManager;
 public sealed record CastMember(string Name, string Role, string UserId);
 public sealed record Film(string Key, string Folder, string Name, string Poster, long PosterStamp, string Id, string OriginalTitle, string Intro, int? EpisodeCount, bool? Complete, string[] Tags, CastMember[] Cast, string Rating, string MetadataFolder, string CoverUrl, int VideoCount, long Bytes, DateTime Created, DateTime Modified, string Warning)
 {
+    public string? DisplayOverride {get;init;}
+    public string DisplayName => DisplayOverride??Name;
     public string Release => Complete switch { true => "Hoàn thành", false => "Đang ra", _ => "Chưa rõ" };
     public string ReleaseColor => Complete switch { true => "#387F55", false => "#CE6408", _ => "#5C5752" };
     public string Summary => $"{VideoCount} video  ·  {Library.Size(Bytes)}";
@@ -108,6 +110,7 @@ public static class Library
         string query = NormalizeSearch(text.Trim());
         if (query.Length == 0) return false;
         return NormalizeSearch(f.Name).Contains(query, StringComparison.OrdinalIgnoreCase)
+            || NormalizeSearch(f.DisplayName).Contains(query, StringComparison.OrdinalIgnoreCase)
             || NormalizeSearch(f.OriginalTitle).Contains(query, StringComparison.OrdinalIgnoreCase);
     }
 }

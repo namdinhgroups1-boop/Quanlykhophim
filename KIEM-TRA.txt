@@ -1,6 +1,7 @@
-Kho Phim Manager v1.1.1 — kiểm tra
-- Sửa trực tiếp từ mã nguồn ZIP v1.1.
-- 29 lệnh Assert trong bộ test console, gồm kiểm thử trạng thái thứ ba, tương thích trạng thái cũ, URL HTTPS, lưu cài đặt list view và giới hạn thanh cuộn. Chưa chạy C# vì không có SDK .NET/Windows.
-- Kiểm tra XML/XAML, sự tồn tại của event handler, YAML và ZIP ở mức tĩnh; không thay thế biên dịch.
-- Chưa kiểm thử GUI, API thật hoặc publish Windows. GitHub chạy test trước khi publish.
-- Không triển khai yêu cầu 14.
+Kho Phim Manager V2.0 — trạng thái kiểm tra
+- Nguồn: KhoPhimManager-v1.1.1-source(2).zip; không lấy V1.2.2 Preview làm cơ sở.
+- Chỉnh sửa theo 3 yêu cầu; không thực hiện 04 và 05 đã bỏ.
+- Bổ sung các ca test giữ số cũ, cấp số mới, nhóm phần, đổi tên thư mục, giữ video, bỏ xếp hàng, tên thủ công, lưu cài đặt và chống trùng tên.
+- Đã kiểm tra tĩnh cấu trúc XML/XAML, workflow và ZIP. Chưa biên dịch C# hoặc chạy test vì môi trường hiện tại không có .NET SDK/WPF Windows.
+- Chưa kiểm thử GUI, API thật, thao tác trên kho phim thật; chưa phát hành EXE. GitHub Actions chạy test trước khi publish.
+- Nên thử trên bản sao kho phim và sao lưu LocalAppData trước khi chạy. Tên thư mục cũ có số cuối có thể mơ hồ; kiểm tra danh sách trước khi xếp hàng.
