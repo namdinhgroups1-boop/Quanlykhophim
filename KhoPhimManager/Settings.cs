@@ -9,6 +9,13 @@ public sealed class Settings
     public string ApiBase {get;set;}="";
     public string TranslationModel {get;set;}="gemini-2.5-flash";
     public bool AutoTranslate {get;set;}
+    public bool TranslateOnStartup {get;set;}=true;
+    public bool MergeAfterDownload {get;set;}=true;
+    public bool DeleteAfterMerge {get;set;}=true;
+    public string FfmpegPath {get;set;}="";
+    public string PreferredQuality {get;set;}="1080p";
+    public string EpisodeNaming {get;set;}="S01E001";
+    public int ParallelEpisodes {get;set;}=4;
     public bool FetchOnline {get;set;}
     public string Root {get;set;}="";
     public double Zoom {get;set;}=180;

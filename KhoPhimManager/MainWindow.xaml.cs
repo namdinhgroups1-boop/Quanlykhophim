@@ -23,6 +23,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     CancellationTokenSource? scanCancel;
     bool ready,closing,scanning,pending,full;
     int activeTab;
+    readonly CancellationTokenSource lifetime=new();
+    bool translating,renaming;
+    readonly SemaphoreSlim translationGate=new(1);
     bool ListMode=>settings.Zoom<=75;
     WindowState beforeFull;
     (string Sort,bool Descending)? explorerSort;
@@ -61,7 +64,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
     void WindowClosing(object? sender,CancelEventArgs e)
     {
-        closing=true; debounce.Stop(); layoutTimer.Stop(); poll.Stop(); sortPoll.Stop(); saveTimer.Stop(); scanCancel?.Cancel(); StopWatcher();
+        closing=true; lifetime.Cancel(); debounce.Stop(); layoutTimer.Stop(); poll.Stop(); sortPoll.Stop(); saveTimer.Stop(); scanCancel?.Cancel(); StopWatcher();
         settings.Maximized=full?beforeFull==WindowState.Maximized:WindowState==WindowState.Maximized;
         if(!full&&WindowState==WindowState.Normal){settings.Width=Width;settings.Height=Height;}
         SaveSettings();
@@ -94,7 +97,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     async void RequestScan()
     {
         if(closing||!ready)return;
-        if(scanning){pending=true;return;}
+        if(scanning||renaming){pending=true;return;}
         scanning=true;pending=false;
         string root=settings.Root;using var cts=new CancellationTokenSource();scanCancel=cts;
         StatusText.Text="Đang đọc kho phim…";
@@ -103,7 +106,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             if(closing||cts.IsCancellationRequested||!string.Equals(root,settings.Root,StringComparison.OrdinalIgnoreCase))return;
             var next=result.Films.OrderBy(f=>f.Folder,StringComparer.OrdinalIgnoreCase).ToArray();
             bool changed=!Equivalent(films,next);films=next;
-            UpdateStats(result);if(changed||FilmList.ItemsSource is null)Rebuild(true);
+            UpdateStats(result); StartTranslation(); if(changed||FilmList.ItemsSource is null)Rebuild(true);
             EmptyText.Text=films.Length==0?(string.IsNullOrEmpty(result.Warning)?"Chưa có thư mục phim.":result.Warning):"Không có phim phù hợp trong mục này.";
             StatusText.Text=string.IsNullOrEmpty(result.Warning)?$"{films.Length} phim · Cập nhật {DateTime.Now:HH:mm:ss} · {(settings.AutoSync?"Tự đồng bộ bật":"Tự đồng bộ tắt")}":result.Warning;
         }catch(OperationCanceledException){}catch(Exception ex){if(!closing)StatusText.Text="Lỗi đọc kho phim: "+ex.Message;}
@@ -112,15 +115,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     static bool Equivalent(Film[] a,Film[] b){if(a.Length!=b.Length)return false;for(int i=0;i<a.Length;i++){var x=a[i];var y=b[i];if((x with{Tags=y.Tags,Cast=y.Cast})!=y||!x.Tags.SequenceEqual(y.Tags)||!x.Cast.SequenceEqual(y.Cast))return false;}return true;}
     void ReadExplorerSort(){if(!ready||closing)return;var next=settings.FollowExplorer?ExplorerSort.Read(settings.Root):null;if(next!=explorerSort){explorerSort=next;Rebuild(true);}else UpdateSortLabel();}
     void UpdateSortLabel(){var s=explorerSort??(settings.Sort,settings.Descending);string label=s.Item1 switch{"created"=>"Ngày tạo","modified"=>"Ngày sửa đổi","size"=>"Dung lượng",_=>"Tên thư mục"};SortLabel.Text=$"{(explorerSort.HasValue?"Explorer · ":"")}{label} {(s.Item2?"↓":"↑")}";}
-    void UpdateStats(ScanResult? result=null){int done=films.Count(f=>settings.Status(f.Key)==1), skipped=films.Count(f=>settings.Status(f.Key)==2);DoneCount.Text=done.ToString();SkippedCount.Text=skipped.ToString();UndoneCount.Text=(films.Length-done-skipped).ToString();TotalsText.Text=$"{films.Length} phim  ·  {Library.Size(films.Sum(f=>f.Bytes))}";if(result!=null){DiskText.Text=result.Available.HasValue?$"{Library.Size(result.Available.Value)} trống":"Dung lượng ổ đĩa: —";DiskBar.Value=result.Total is >0 && result.Available.HasValue?Math.Clamp((1-(double)result.Available.Value/result.Total.Value)*100,0,100):0;}}
+    void UpdateStats(ScanResult? result=null){int done=films.Count(f=>settings.Status(f.Key)==1), skipped=films.Count(f=>settings.Status(f.Key)==2);DownloadedCount.Text=films.Length.ToString();DoneCount.Text=done.ToString();SkippedCount.Text=skipped.ToString();UndoneCount.Text=(films.Length-done-skipped).ToString();TotalsText.Text=$"{films.Length} phim  ·  {Library.Size(films.Sum(f=>f.Bytes))}";if(result!=null){DiskText.Text=result.Available.HasValue?$"{Library.Size(result.Available.Value)} trống":"Dung lượng ổ đĩa: —";DiskBar.Value=result.Total is >0 && result.Available.HasValue?Math.Clamp((1-(double)result.Available.Value/result.Total.Value)*100,0,100):0;}}
     void Rebuild(bool preserveScroll)
     {
         if(!ready||closing)return;
         var brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(settings.Look.Panel));
-        UndoneTab.Background=activeTab==0?brush:Brushes.Transparent;DoneTab.Background=activeTab==1?brush:Brushes.Transparent;SkippedTab.Background=activeTab==2?brush:Brushes.Transparent;
-        string[] labels=["Phim chưa thực hiện","Phim đã thực hiện","Phim không thực hiện"]; Heading.Text=labels[activeTab];QuickTab.Content=labels[(activeTab+1)%3];
+        UndoneTab.Background=activeTab==0?brush:Brushes.Transparent;DoneTab.Background=activeTab==1?brush:Brushes.Transparent;SkippedTab.Background=activeTab==2?brush:Brushes.Transparent;DownloadedTab.Background=activeTab==3?brush:Brushes.Transparent;
+        string[] labels=["Phim chưa thực hiện","Phim đã thực hiện","Phim không thực hiện","Phim đã tải"]; Heading.Text=labels[activeTab];QuickTab.Content=labels[(activeTab+1)%4];
         var s=explorerSort??(settings.Sort,settings.Descending);UpdateSortLabel();UpdateStats();
-        var list=Library.Sort(films.Where(f=>settings.Status(f.Key)==activeTab&&Library.Matches(f,SearchBox.Text)),s.Item1,s.Item2);
+        var list=Library.Sort(films.Where(f=>(activeTab==3||settings.Status(f.Key)==activeTab)&&Library.Matches(f,SearchBox.Text)),s.Item1,s.Item2);
         var sv=FindVisual<ScrollViewer>(FilmList);double offset=preserveScroll?(sv?.VerticalOffset??0):0;
         double available=Math.Max(CardWidth,FilmList.ActualWidth-20);lastColumns=Math.Max(1,(int)Math.Floor(available/(CardWidth+settings.Look.Spacing)));
         FilmList.ItemTemplate=(DataTemplate)FindResource(ListMode?"FilmRow":"FilmGridRow");
@@ -135,12 +138,42 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     void ShowUndone(object sender,RoutedEventArgs e){activeTab=0;Rebuild(false);}
     void ShowDone(object sender,RoutedEventArgs e){activeTab=1;Rebuild(false);}
     void ShowSkipped(object sender,RoutedEventArgs e){activeTab=2;Rebuild(false);}
-    void SwitchTab(object sender,RoutedEventArgs e){activeTab=(activeTab+1)%3;Rebuild(false); }
+    void ShowDownloaded(object sender,RoutedEventArgs e){activeTab=3;Rebuild(false);}
+    void OpenCatalog(object sender,RoutedEventArgs e){if(!renaming)new CatalogWindow(settings){Owner=this}.ShowDialog();}
+    void OpenDownloads(object sender,RoutedEventArgs e){if(renaming)return;new DownloadWindow(settings){Owner=this}.ShowDialog();RequestScan();}
+    async void StartTranslation(){
+        if(translating||!settings.TranslateOnStartup||settings.TranslationProvider=="none"||closing)return;
+        var provider=settings.TranslationProvider;var model=settings.TranslationModel;var apiBase=settings.ApiBase;var key=SecretStore.Read(provider,apiBase);if(key.Length==0)return;
+        translating=true;var ct=lifetime.Token;try{foreach(var f in films.ToArray()){
+            ct.ThrowIfCancellationRequested();if(!settings.TranslateOnStartup||provider!=settings.TranslationProvider||model!=settings.TranslationModel||apiBase!=settings.ApiBase)break;
+            if(f.OriginalTitle.Length==0||(!Numbering.HasChinese(f.OriginalTitle)&&!Numbering.HasChinese(f.Intro))||Numbering.Cached(f)!=null)continue;
+            await translationGate.WaitAsync(ct);try{if(Numbering.Cached(f)==null)await FilmOnline.Translate(provider,model,key,f.OriginalTitle,f.Intro,ct,apiBase);}finally{translationGate.Release();}
+            await Task.Delay(700,ct);
+        }}catch(OperationCanceledException){}catch(Exception ex){if(!closing)StatusText.Text="Dịch tự động tạm dừng: "+ex.Message;}finally{translating=false;}
+    }
+    void FilmMenu(object sender,MouseButtonEventArgs e){if(e.Handled||sender is not FrameworkElement{DataContext:Film f} el)return;
+        var menu=new ContextMenu();menu.SetResourceReference(Control.BackgroundProperty,"Panel");menu.SetResourceReference(Control.ForegroundProperty,"TextBrush");
+        void Add(string name,Action action){var item=new MenuItem{Header=name};item.SetResourceReference(Control.ForegroundProperty,"TextBrush");item.Click+=(_,_)=>action();menu.Items.Add(item);}
+        Add("Lấy số",()=>RenameGroup(f,true));Add("Bỏ lấy số",()=>RenameGroup(f,false));menu.PlacementTarget=el;menu.IsOpen=true;e.Handled=true;
+    }
+    async void RenameGroup(Film f,bool take){if(renaming||scanning){MessageBox.Show(this,"Kho phim đang cập nhật. Hãy thử lại.");return;}renaming=true;try{
+        var root=settings.Root;var current=(await Task.Run(()=>Library.Scan(root,lifetime.Token),lifetime.Token)).Films;var selected=current.FirstOrDefault(x=>x.Key==f.Key&&x.Folder==f.Folder)??throw new IOException("Thư mục đã thay đổi.");
+        var group=current.Where(x=>Numbering.Group(x)==Numbering.Group(selected)).ToArray();
+        var existing=group.FirstOrDefault(x=>Numbering.Number(x.Name)>0&&!Numbering.HasChinese(x.Name));
+        var translation=Numbering.Cached(selected);string title=existing!=null?Numbering.Part(existing.Name).Base:translation?.Title??"";
+        if(title.Length==0&&!Numbering.HasChinese(selected.Name)&&Numbering.Part(selected.Name).Season>0)title=Numbering.Part(selected.Name).Base;
+        if(title.Length==0){if(settings.TranslationProvider=="none"||selected.OriginalTitle.Length==0)throw new IOException("Chưa có tên dịch. Cấu hình API hoặc dịch phim trước.");await translationGate.WaitAsync(lifetime.Token);try{title=(Numbering.Cached(selected)??await FilmOnline.Translate(settings.TranslationProvider,settings.TranslationModel,SecretStore.Read(settings.TranslationProvider,settings.ApiBase),selected.OriginalTitle,selected.Intro,lifetime.Token,settings.ApiBase)).Title;}finally{translationGate.Release();}}
+        var plan=Numbering.Plan(selected,current,take,title).Where(x=>!x.Film.Folder.Equals(x.Target,StringComparison.OrdinalIgnoreCase)).ToArray();if(plan.Length==0)return;
+        if(MessageBox.Show(this,string.Join("\n",plan.Select(x=>x.Film.Name+" → "+Path.GetFileName(x.Target)))+"\n\nĐổi tên các thư mục này?","Xác nhận đổi tên",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        var doneBefore=settings.Done.ToArray();var skippedBefore=settings.Skipped.ToArray();var moved=new List<(Film Film,string Target)>();try{foreach(var p in plan){Directory.Move(p.Film.Folder,p.Target);moved.Add(p);}foreach(var p in moved){var next=Library.Read(p.Target,CancellationToken.None);if(next.Key!=p.Film.Key){var status=settings.Status(p.Film.Key);settings.SetStatus(next.Key,status);settings.SetStatus(p.Film.Key,0);}}settings.Save();}
+        catch(Exception ex){settings.Done=new(doneBefore,StringComparer.Ordinal);settings.Skipped=new(skippedBefore,StringComparer.Ordinal);var failed=new List<string>();foreach(var p in moved.AsEnumerable().Reverse())try{Directory.Move(p.Target,p.Film.Folder);}catch{failed.Add(p.Target);}throw new IOException(ex.Message+(failed.Count>0?"; không thể hoàn tác: "+string.Join(", ",failed):"; đã hoàn tác các thư mục đã chuyển."));}
+    }catch(Exception ex){if(!closing)MessageBox.Show(this,ex.Message,"Lấy số / Bỏ lấy số",MessageBoxButton.OK,MessageBoxImage.Warning);}finally{renaming=false;RequestScan();}}
+    void SwitchTab(object sender,RoutedEventArgs e){activeTab=(activeTab+1)%4;Rebuild(false); }
     void OpenSettings(object sender,RoutedEventArgs e)
     {
-        var d=new SettingsWindow(settings){Owner=this};if(d.ShowDialog()!=true)return;
+        if(renaming)return;var d=new SettingsWindow(settings){Owner=this};if(d.ShowDialog()!=true)return;
         bool rootChanged=!string.Equals(settings.Root,d.Root,StringComparison.OrdinalIgnoreCase);
-        settings.Root=d.Root;settings.AutoSync=d.AutoSync;settings.FollowExplorer=d.FollowExplorer;settings.Sort=d.Sort;settings.Descending=d.Descending;settings.Look=d.Look;settings.IconPath=d.IconPath;settings.TranslationProvider=d.Provider;settings.TranslationModel=d.Model;settings.ApiBase=d.ApiBase;settings.AutoTranslate=d.AutoTranslate;settings.FetchOnline=d.FetchOnline;ApplyAppearance();ApplySidebar();
+        settings.Root=d.Root;settings.AutoSync=d.AutoSync;settings.FollowExplorer=d.FollowExplorer;settings.Sort=d.Sort;settings.Descending=d.Descending;settings.Look=d.Look;settings.IconPath=d.IconPath;settings.TranslationProvider=d.Provider;settings.TranslationModel=d.Model;settings.ApiBase=d.ApiBase;settings.AutoTranslate=d.AutoTranslate;settings.FetchOnline=d.FetchOnline;settings.TranslateOnStartup=d.TranslateOnStartup;settings.MergeAfterDownload=d.MergeAfterDownload;settings.DeleteAfterMerge=d.DeleteAfterMerge;settings.FfmpegPath=d.FfmpegPath;settings.EpisodeNaming=d.EpisodeNaming;settings.ParallelEpisodes=d.ParallelEpisodes;ApplyAppearance();ApplySidebar();
         if(rootChanged){scanCancel?.Cancel();films=[];PathText.Text=settings.Root;explorerSort=null;Rebuild(false);}
         SaveSettings(true);StartWatcher();ReadExplorerSort();Rebuild(true);RequestScan();
     }

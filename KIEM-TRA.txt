@@ -1,6 +1,10 @@
-Kho Phim Manager v1.1.1 — kiểm tra
-- Sửa trực tiếp từ mã nguồn ZIP v1.1.
-- 29 lệnh Assert trong bộ test console, gồm kiểm thử trạng thái thứ ba, tương thích trạng thái cũ, URL HTTPS, lưu cài đặt list view và giới hạn thanh cuộn. Chưa chạy C# vì không có SDK .NET/Windows.
-- Kiểm tra XML/XAML, sự tồn tại của event handler, YAML và ZIP ở mức tĩnh; không thay thế biên dịch.
-- Chưa kiểm thử GUI, API thật hoặc publish Windows. GitHub chạy test trước khi publish.
-- Không triển khai yêu cầu 14.
+V1.2.0-preview — KẾ HOẠCH KIỂM TRA (chưa chạy trên Windows)
+1. GitHub Actions chạy Tests, publish, kiểm tra EXE.
+2. Sao lưu LocalAppData và tạo kho phim thử có S1, S2, S3, số 22 ở bộ khác.
+3. Chọn Phim đã tải; xác nhận cả 3 trạng thái xuất hiện và đổi trạng thái đồng bộ.
+4. Lấy số một bộ có 3 phần: xác nhận cùng số 23, tên Việt S1/S2/S3 và đường dẫn thật. Bỏ số: tên Việt không còn số. Thử trùng tên; không được ghi đè. Thử thêm S4 khi các phần trước đã lấy số.
+5. Dịch bằng provider đã cấu hình, đóng/mở ứng dụng, kiểm tra cache; tắt tự dịch nếu không muốn gọi API.
+6. Mở Kho phim Hồng Quả, thử từng loại và trang sau. Nếu HTML không đọc được, phải báo lỗi rõ; không tạo dữ liệu giả.
+7. Tải hai MP4 mẫu có quyền tải từ link HTTPS trực tiếp; thử từng tập, chọn hết, nhiều phần. Dùng bản sao, tắt xóa tập lẻ trước. Kiểm tra thứ tự, âm thanh, thời lượng. Sau đó bật xóa và thử với bộ khác; chỉ xóa sau gộp/kiểm tra thành công. Thử video hỏng và thiếu FFmpeg; không xóa dữ liệu tải thành công.
+8. Kiểm tra các chức năng cũ (giao diện, màu, tooltip, API, tìm kiếm, theo dõi Explorer).
+CHƯA XÁC MINH: API Hồng Quả tự lấy link, metadata đầy đủ, giao diện Windows, tải nguồn thực tế. Không gọi đây là bản V1.2 hoàn thiện.

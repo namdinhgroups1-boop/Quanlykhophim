@@ -8,6 +8,8 @@ Directory.CreateDirectory(temp);
 int checks=0;
 void Assert(bool condition,string name){if(!condition)throw new Exception("FAIL: "+name);Console.WriteLine("PASS: "+name);checks++;}
 try {
+    Assert(Numbering.Part("转生日记第三季").Season==3,"Chinese season number");
+    Assert(Numbering.Part("23. Nhật ký chuyển sinh S2")==("Nhật ký chuyển sinh",2),"Vietnamese numbered title");
     var root=Path.Combine(temp,"Kho phim");Directory.CreateDirectory(root);
     var dir=Directory.CreateDirectory(Path.Combine(root,"Phim 2 – tiếng Việt")).FullName;
     var json=Path.Combine(dir,"series.json");
@@ -24,6 +26,11 @@ try {
     File.WriteAllText(Path.Combine(dir2,"Series.json"),"{ invalid");
     var result=Library.Scan(root,CancellationToken.None);Assert(result.Films.Length==2,"Scan immediate child folders");
     var f=result.Films.Single(x=>x.Name.StartsWith("Phim 2"));var bad=result.Films.Single(x=>x.Name=="Phim 10");
+    var s1=f with {OriginalTitle="转生日记第一季", Name="22. Nhật ký chuyển sinh S1", Folder=Path.Combine(root,"22. Nhật ký chuyển sinh S1"),Key="s1"};
+    var s2=f with {OriginalTitle="转生日记第二季", Name="Phim S2", Folder=Path.Combine(root,"Phim S2"),Key="s2"};
+    var plan=Numbering.Plan(s2,[s1,s2],true,"Nhật ký chuyển sinh");
+    Assert(Path.GetFileName(plan[1].Target)=="22. Nhật ký chuyển sinh S2","Seasons share one number");
+    Assert(Path.GetFileName(Numbering.Plan(s2,[s1,s2],false,"Nhật ký chuyển sinh")[0].Target)=="Nhật ký chuyển sinh S1","Unnumber retains Vietnamese");
     Assert(f.Name=="Phim 2 – tiếng Việt"&&f.MetadataFolder=="old name","Prefer real directory name");
     Assert(f.Id=="7644484244676283416"&&f.OriginalTitle.StartsWith("全民")&&f.Intro=="陈默","Unicode and exact string ID");
     Assert(f.EpisodeCount==69&&f.VideoCount==2&&f.Bytes==579&&f.Complete==true,"Separate episode count from local videos and size");

@@ -1,7 +1,7 @@
 <Window x:Class="KhoPhimManager.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:KhoPhimManager" Title="Kho Phim Manager" Width="1250" Height="800" MinWidth="640" MinHeight="420" Background="{DynamicResource Bg}" Foreground="{DynamicResource TextBrush}" FontFamily="Segoe UI" UseLayoutRounding="True" Loaded="WindowLoaded" Closing="WindowClosing" PreviewKeyDown="WindowKeyDown">
   <Window.Resources>
     <DataTemplate x:Key="FilmCard" DataType="{x:Type local:Film}">
-      <StackPanel Width="{Binding DataContext.CardWidth,RelativeSource={RelativeSource AncestorType=Window}}" Margin="{Binding DataContext.CardMargin,RelativeSource={RelativeSource AncestorType=Window}}">
+      <StackPanel MouseRightButtonUp="FilmMenu" Width="{Binding DataContext.CardWidth,RelativeSource={RelativeSource AncestorType=Window}}" Margin="{Binding DataContext.CardMargin,RelativeSource={RelativeSource AncestorType=Window}}">
         <Grid x:Name="PosterArea" MouseLeftButtonUp="ShowDetails" Cursor="Hand" Height="{Binding DataContext.CoverHeight,RelativeSource={RelativeSource AncestorType=Window}}" Background="Transparent">
           <Border CornerRadius="{Binding DataContext.PosterRadius,RelativeSource={RelativeSource AncestorType=Window}}" Background="#39322C" ClipToBounds="True">
             <Grid>
@@ -31,7 +31,7 @@
       </DataTemplate.Triggers>
     </DataTemplate>
     <DataTemplate x:Key="FilmRow" DataType="{x:Type local:Film}">
-      <Border Background="{DynamicResource Bg}" Margin="0,0,0,4" Padding="7" CornerRadius="5">
+      <Border MouseRightButtonUp="FilmMenu" Background="{DynamicResource Bg}" Margin="0,0,0,4" Padding="7" CornerRadius="5">
         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <Border Width="40" Height="60" Background="{DynamicResource Panel}" Cursor="Hand" MouseLeftButtonUp="ShowDetails" ToolTip="{Binding Name}"><Image Stretch="UniformToFill" Loaded="PosterLoaded" Unloaded="PosterUnloaded" DataContextChanged="PosterChanged"/></Border>
           <StackPanel Grid.Column="1" Margin="7,0" VerticalAlignment="Center"><TextBlock Text="{Binding Name}" TextWrapping="Wrap" ToolTip="{Binding Name}" MouseLeftButtonUp="ShowDetails" Cursor="Hand" FontSize="{Binding DataContext.TitleSize,RelativeSource={RelativeSource AncestorType=Window}}"/><WrapPanel><TextBlock Text="{Binding Release}" Visibility="{Binding DataContext.ReleaseVisibility,RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,0,8,0"/><TextBlock Text="{Binding CountLabel}" Visibility="{Binding DataContext.CountVisibility,RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,0,8,0"/><TextBlock Text="{Binding SizeLabel}" Visibility="{Binding DataContext.SizeVisibility,RelativeSource={RelativeSource AncestorType=Window}}"/></WrapPanel></StackPanel>
@@ -53,10 +53,13 @@
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <StackPanel>
         <TextBlock Text="KHO PHIM" FontWeight="Bold" FontSize="22" Foreground="{DynamicResource Accent}" Margin="12,10,0,4"/>
-        <TextBlock Text="MANAGER  /  V1.1.1" Foreground="{StaticResource Muted}" FontSize="11" Margin="12,0,0,24"/>
+        <TextBlock Text="MANAGER  /  V1.2.0 PREVIEW" Foreground="{StaticResource Muted}" FontSize="11" Margin="12,0,0,24"/>
         <Button x:Name="UndoneTab" Click="ShowUndone" Margin="0,0,0,8" HorizontalContentAlignment="Left"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="◷  Phim chưa thực hiện" FontSize="13"/><TextBlock x:Name="UndoneCount" Grid.Column="1" Text="0" Foreground="{DynamicResource Accent}"/></Grid></Button>
         <Button x:Name="DoneTab" Click="ShowDone" Margin="0,0,0,8"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="✓  Phim đã thực hiện" FontSize="13"/><TextBlock x:Name="DoneCount" Grid.Column="1" Text="0" Foreground="#9BE1AD"/></Grid></Button>
         <Button x:Name="SkippedTab" Click="ShowSkipped" Margin="0,0,0,8"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="⊘  Phim không thực hiện" FontSize="13"/><TextBlock x:Name="SkippedCount" Grid.Column="1" Text="0" Foreground="#E78787"/></Grid></Button>
+        <Button x:Name="DownloadedTab" Click="ShowDownloaded" Margin="0,0,0,8"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="▤  Phim đã tải" FontSize="13"/><TextBlock x:Name="DownloadedCount" Grid.Column="1" Text="0"/></Grid></Button>
+        <Button Content="◉  Kho phim Hồng Quả" Click="OpenCatalog" Margin="0,0,0,8"/>
+        <Button Content="↓  Tải video từ link" Click="OpenDownloads" Margin="0,0,0,8"/>
       </StackPanel>
       <StackPanel Grid.Row="2" Margin="8,0,8,8">
         <TextBlock x:Name="DiskText" Text="Dung lượng ổ đĩa" Foreground="{StaticResource Muted}" FontSize="13"/>
