@@ -1,5 +1,6 @@
-V2.2 — kiểm tra trước phát hành
-- Đã sửa trực tiếp mã nguồn V2.1.
-- Bổ sung test dồn số, giữ số khi còn mùa, nhóm cùng số, đổi tên từ Windows, MP4 và rename đích giao nhau.
-- Chưa chạy .NET/WPF trong môi trường hiện tại; GitHub Actions chạy Tests trước khi publish.
-- Nên thử trên bản sao kho trước khi dùng dữ liệu thật.
+V2.3 — kiểm tra trước phát hành
+- Đã sửa trực tiếp mã nguồn V2.2 theo 8 nhóm yêu cầu.
+- Kiểm tra tĩnh XML/XAML, workflow và ZIP; test hồi quy bổ sung cho số trống, phần mới, chuyển trạng thái, đổi tên thư mục/MP4, cỡ thanh cuộn.
+- Không có .NET SDK hoặc WPF Windows tại môi trường tạo gói: chưa chạy bộ test, chưa biên dịch EXE và chưa xác minh giao diện thực tế. GitHub Actions chạy Tests trước khi publish.
+- Kiểm thử Windows: 4 nút trạng thái từ 3 tab, Xếp hàng/Bỏ xếp hàng, xếp hàng lại số trống, S mới không tự nhận số, star, chuột phải tên, badge góc dưới trái và đỏ khi >1 video, cuộn tại tab và chi tiết/cài đặt. Kiểm tra đổi tên ngoài Windows rồi mở lại.
+- Nên thử trên bản sao kho phim và sao lưu LocalAppData trước khi chạy kho thật.

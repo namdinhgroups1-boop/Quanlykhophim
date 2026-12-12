@@ -22,7 +22,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     readonly SemaphoreSlim imageSlots=new(4);
     FileSystemWatcher? watcher;
     CancellationTokenSource? scanCancel;
-    bool ready,closing,scanning,pending,full,translating,editingName;
+    bool ready,closing,scanning,pending,full,translating,editingName,mutatingNames;
     int detailDepth;
     readonly CancellationTokenSource translationStop=new();
     readonly HashSet<string> translationFailures=new(StringComparer.Ordinal);
@@ -102,7 +102,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     void QueueScan(){if(closing)return;debounce.Stop();debounce.Start();}
     async void RequestScan()
     {
-        if(closing||!ready||editingName)return;
+        if(closing||!ready)return;
+        if(editingName||mutatingNames){pending=true;return;}
         if(scanning){pending=true;return;}
         scanning=true;pending=false;
         string root=settings.Root;using var cts=new CancellationTokenSource();scanCancel=cts;
@@ -163,7 +164,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
     async void TranslateMissing()
     {
-        if(translating||editingName||detailDepth>0||!settings.AutoTranslate||settings.TranslationProvider=="none"||closing)return;
+        if(translating||editingName||mutatingNames||detailDepth>0||!settings.AutoTranslate||settings.TranslationProvider=="none"||closing)return;
         var provider=settings.TranslationProvider;var model=settings.TranslationModel;var api=settings.ApiBase;var root=settings.Root;
         var key=SecretStore.Read(provider,api);if(string.IsNullOrWhiteSpace(key))return;
         translating=true;
@@ -177,68 +178,92 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             }
         }finally{translating=false;}
     }
-    void PosterMenu(object sender,MouseButtonEventArgs e)
-    {
-        if(e.Handled||sender is not FrameworkElement{DataContext:Film f})return;
-        // Keep the existing right-click copy-link action on its own button.
+    ContextMenu TextMenu(FrameworkElement target){
+        var menu=new ContextMenu{PlacementTarget=target,Placement=System.Windows.Controls.Primitives.PlacementMode.MousePoint,Template=(ControlTemplate)FindResource("PlainContextMenu")};
+        menu.SetResourceReference(Control.BackgroundProperty,"Panel");menu.SetResourceReference(Control.ForegroundProperty,"TextBrush");return menu;
+    }
+    void AddMenu(ContextMenu menu,string text,Action action,bool enabled=true){
+        var item=new MenuItem{Header=text,Template=(ControlTemplate)FindResource("PlainMenuItem"),IsEnabled=enabled};item.SetResourceReference(Control.ForegroundProperty,"TextBrush");item.Click+=(_,_)=>action();menu.Items.Add(item);
+    }
+    void PosterMenu(object sender,MouseButtonEventArgs e){
+        if(e.Handled||sender is not FrameworkElement{DataContext:Film f} target)return;
         for(DependencyObject? p=e.OriginalSource as DependencyObject;p!=null&&p!=sender;p=p is Visual?VisualTreeHelper.GetParent(p):LogicalTreeHelper.GetParent(p))if(p is Button)return;
-        e.Handled=true;var menu=new ContextMenu{PlacementTarget=(FrameworkElement)sender,Placement=System.Windows.Controls.Primitives.PlacementMode.MousePoint};
-        menu.Template=(ControlTemplate)FindResource("PlainContextMenu");menu.SetResourceReference(Control.BackgroundProperty,"Panel");menu.SetResourceReference(Control.ForegroundProperty,"TextBrush");
-        void Add(string text,Action action){var item=new MenuItem{Header=text,Template=(ControlTemplate)FindResource("PlainMenuItem")};item.SetResourceReference(Control.ForegroundProperty,"TextBrush");item.Click+=(_,_)=>action();menu.Items.Add(item);}
-        Add("Xếp hàng",()=>QueueFilm(f,false));((MenuItem)menu.Items[0]).IsEnabled=settings.Status(f.Key)!=2;Add("Bỏ xếp hàng",()=>QueueFilm(f,true));menu.IsOpen=true;
+        e.Handled=true;var menu=TextMenu(target);
+        AddMenu(menu,"Xếp hàng",()=>QueueFilm(f,false),settings.Status(f.Key)!=2);AddMenu(menu,"Bỏ xếp hàng",()=>QueueFilm(f,true),settings.Status(f.Key)!=2);menu.IsOpen=true;
     }
-    void QueueFilm(Film selected,bool remove)
-    {
+    void NameMenu(object sender,MouseButtonEventArgs e){
+        if(e.Handled||sender is not TextBlock{DataContext:Film f} label)return;
+        e.Handled=true;var menu=TextMenu(label);
+        AddMenu(menu,"Sửa tên",()=>Dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(()=>EditName(label,f))));menu.IsOpen=true;
+    }
+    Film[] CurrentLibrary(){var snapshot=Library.Scan(settings.Root,CancellationToken.None);if(snapshot.Warning.Length>0)throw new IOException(snapshot.Warning);return snapshot.Films;}
+    static Film Resolve(Film selected,Film[] all)=>all.FirstOrDefault(x=>x.Key==selected.Key&&x.Folder.Equals(selected.Folder,StringComparison.OrdinalIgnoreCase))??all.FirstOrDefault(x=>x.Key==selected.Key)??throw new IOException("Thư mục đã thay đổi; bấm F5.");
+    void QueueFilm(Film selected,bool remove){
+        if(mutatingNames||editingName)return;
         try{
-            // Re-read the full library so the maximum number and related seasons include all tabs.
-            var snapshot=Library.Scan(settings.Root,CancellationToken.None);if(snapshot.Warning.Length>0)throw new IOException(snapshot.Warning);
-            var all=snapshot.Films;var f=all.FirstOrDefault(x=>x.Folder.Equals(selected.Folder,StringComparison.OrdinalIgnoreCase))??throw new IOException("Thư mục đã thay đổi; bấm F5.");
-            var group=FilmNaming.Related(f,all).Where(x=>settings.Status(x.Key)!=2).ToArray();if(group.Length==0||settings.Status(f.Key)==2)return;
-            var number=remove?(int?)null:FilmNaming.QueueNumber(group,all);
-            string common=FilmNaming.BaseTitle(f,settings,false);
-            var plan=group.Select(x=>(Film:x,Name:FilmNaming.Format(number,remove?FilmNaming.BaseTitle(x,settings,false):common,FilmNaming.Season(x)))).ToArray();
+            var all=CurrentLibrary();var f=Resolve(selected,all);
+            if(settings.Status(f.Key)==2||FilmNaming.IsSkippedName(f.Name))return;
+            foreach(var current in all)FilmNaming.ObserveName(current,settings);
+            var group=FilmNaming.QueueMembers(f,all,settings,remove);if(group.Length==0)return;
+            var oldNumber=FilmNaming.Numbered(f.Name).Number;
+            int? number=remove?null:FilmNaming.QueueNumber(group,all,selected:f);
+            // Joining an existing series uses its current title for newly numbered parts only.
+            var existing=group.FirstOrDefault(x=>FilmNaming.Numbered(x.Name).Number.HasValue);
+            bool joining=!remove&&!oldNumber.HasValue&&existing!=null;
+            string common=joining?FilmNaming.Split(existing!.Name,FilmNaming.Season(existing).HasValue).Base:FilmNaming.BaseTitle(f,settings,false);
+            var targets=joining?group.Where(x=>!FilmNaming.Numbered(x.Name).Number.HasValue):group.AsEnumerable();
+            var plan=targets.Select(x=>(Film:x,Name:FilmNaming.Format(number,remove?FilmNaming.BaseTitle(x,settings,false):oldNumber.HasValue?FilmNaming.BaseTitle(x,settings):common,FilmNaming.Season(x)))).ToArray();
+            if(plan.Length==0)return;
             string preview=string.Join("\n",plan.Take(12).Select(x=>x.Film.Name+" → "+x.Name));if(plan.Length>12)preview+=$"\n… và {plan.Length-12} phần khác";
-            detailDepth++;try{if(MessageBox.Show(this,preview,remove?"Bỏ xếp hàng":"Xếp hàng",MessageBoxButton.OKCancel,MessageBoxImage.Question)!=MessageBoxResult.OK)return;}finally{detailDepth--;}
-            CommitNames(plan,x=>{settings.Names.TryGetValue(x.Key,out var old);var manual=old?.ManualTitle==null?null:remove?old.ManualTitle:common;return new NamePreference(manual,remove?null:common,remove?null:old?.UnqueuedTitle??FilmNaming.BaseTitle(x,settings,false),null,manual!=null);});
-        }catch(Exception ex){MessageBox.Show(this,ex.Message,"Không đổi được tên",MessageBoxButton.OK,MessageBoxImage.Warning);RequestScan();}
+            // Prevent an in-flight scan from normalizing the folders while the confirmation is open.
+            mutatingNames=true;scanCancel?.Cancel();
+            try{if(MessageBox.Show(this,preview,remove?"Bỏ xếp hàng":"Xếp hàng",MessageBoxButton.OKCancel,MessageBoxImage.Question)!=MessageBoxResult.OK)return;}finally{mutatingNames=false;}
+            int? compactFrom=!remove&&oldNumber.HasValue&&number.HasValue&&number.Value!=oldNumber.Value?Math.Min(oldNumber.Value,number.Value+1):null;
+            CommitNames(plan,x=>{settings.Names.TryGetValue(x.Key,out var old);var newTitle=oldNumber.HasValue?FilmNaming.BaseTitle(x,settings):common;var manual=old?.ManualTitle==null?null:remove?old.ManualTitle:newTitle;return new NamePreference(manual,remove?null:newTitle,remove?null:old?.UnqueuedTitle??FilmNaming.BaseTitle(x,settings,false),null,true);},compactFrom:compactFrom);
+        }catch(Exception ex){MessageBox.Show(this,ex.Message,"Không đổi được tên",MessageBoxButton.OK,MessageBoxImage.Warning);}finally{RequestScan();}
     }
-    void CommitNames((Film Film,string Name)[] plan,Func<Film,NamePreference?> preference,int? status=null)
-    {
-        scanCancel?.Cancel();renameFailures.Clear();
-        var primary=plan.ToDictionary(x=>x.Film.Folder,x=>x,StringComparer.OrdinalIgnoreCase);
-        var snapshot=Library.Scan(settings.Root,CancellationToken.None);if(snapshot.Warning.Length>0)throw new IOException(snapshot.Warning);
-        // Use the actual current names; never rename a stale folder from an old view.
-        foreach(var x in plan)if(!snapshot.Films.Any(f=>f.Folder==x.Film.Folder&&f.Key==x.Film.Key))throw new IOException("Thư mục đã thay đổi; bấm F5.");
-        foreach(var current in snapshot.Films)FilmNaming.ObserveName(current,settings);
-        var prefs=plan.ToDictionary(x=>x.Film.Folder,x=>preference(x.Film),StringComparer.OrdinalIgnoreCase);
-        var expanded=FilmNaming.CompactPlan(snapshot.Films,plan,settings.ReleasedNumbers);
-        FilmNaming.Move(expanded);
-        var replacements=new Dictionary<string,Film>(StringComparer.OrdinalIgnoreCase);
-        foreach(var x in expanded){
-            if(primary.ContainsKey(x.Film.Folder)){
-                if(status.HasValue)settings.SetStatus(x.Film.Key,status.Value);
-                var pref=prefs[x.Film.Folder];settings.Names[x.Film.Key]=(pref??new()) with{LastFolderName=x.Name};
-            }else FilmNaming.RememberName(x.Film,x.Name,settings);
-            var next=UpdatePath(x.Film,x.Name);FilmNaming.RememberName(next,x.Name,settings);replacements[x.Film.Folder]=next;
-        }
-        settings.ReleasedNumbers.Clear();
-        films=films.Select(f=>replacements.TryGetValue(f.Folder,out var next)?next:f).ToArray();SaveSettings(true);Rebuild(true);RequestScan();
+    void CommitNames((Film Film,string Name)[] plan,Func<Film,NamePreference?> preference,int? status=null,int? compactFrom=null){
+        if(mutatingNames)throw new IOException("Đang đồng bộ tên, hãy thử lại.");
+        mutatingNames=true;scanCancel?.Cancel();debounce.Stop();StopWatcher();
+        try{
+            var primary=plan.ToDictionary(x=>x.Film.Folder,x=>x,StringComparer.OrdinalIgnoreCase);
+            var all=CurrentLibrary();
+            foreach(var x in plan)if(!all.Any(f=>f.Folder.Equals(x.Film.Folder,StringComparison.OrdinalIgnoreCase)&&f.Key==x.Film.Key))throw new IOException("Thư mục đã thay đổi; bấm F5.");
+            foreach(var current in all)FilmNaming.ObserveName(current,settings);
+            var prefs=plan.ToDictionary(x=>x.Film.Folder,x=>preference(x.Film),StringComparer.OrdinalIgnoreCase);
+            var expanded=FilmNaming.CompactPlan(all,plan,settings.ReleasedNumbers,compactFrom);
+            // Capture all state before moving. A path-based identity can be reused by another folder during compaction.
+            var committed=expanded.Select(x=>{
+                bool isPrimary=primary.ContainsKey(x.Film.Folder);
+                settings.Names.TryGetValue(x.Film.Key,out var old);
+                return (x.Film,x.Name,Status:isPrimary&&status.HasValue?status.Value:settings.Status(x.Film.Key),Pref:(isPrimary?prefs[x.Film.Folder]:old)??new NamePreference());
+            }).ToArray();
+            FilmNaming.Move(expanded);
+            var replacements=new Dictionary<string,Film>(StringComparer.OrdinalIgnoreCase);
+            foreach(var x in committed){settings.SetStatus(x.Film.Key,0);settings.Names.Remove(x.Film.Key);}
+            foreach(var x in committed){
+                var folder=Path.Combine(Path.GetDirectoryName(x.Film.Folder)!,x.Name);
+                var key=x.Film.Key.StartsWith("path:",StringComparison.Ordinal)?"path:"+Path.GetFullPath(folder).ToUpperInvariant():x.Film.Key;
+                var next=RefreshFilm(x.Film,folder,x.Name,key);
+                settings.SetStatus(next.Key,x.Status);settings.Names[next.Key]=x.Pref with{LastFolderName=x.Name};replacements[x.Film.Folder]=next;
+            }
+            settings.ReleasedNumbers.Clear();renameFailures.Clear();
+            films=all.Select(f=>replacements.TryGetValue(f.Folder,out var next)?next:f).OrderBy(f=>f.Folder,StringComparer.OrdinalIgnoreCase).ToArray();
+            SaveSettings(true);Rebuild(true);
+        }finally{mutatingNames=false;StartWatcher();RequestScan();}
     }
-    void EditName(object sender,RoutedEventArgs e)
-    {
-        if(sender is not Button {DataContext:Film f,Parent:DockPanel panel})return;
-        var label=panel.Children.OfType<TextBlock>().FirstOrDefault();if(label==null)return;
-        var button=(Button)sender;var box=new TextBox{Text=FilmNaming.BaseTitle(f,settings),MinWidth=30,ToolTip="Sửa tên phim · Enter lưu, Esc hủy"};
-        editingName=true;scanCancel?.Cancel();
-        label.Visibility=Visibility.Collapsed;button.Visibility=Visibility.Collapsed;panel.Children.Add(box);box.Focus();box.SelectAll();
+    void EditName(TextBlock label,Film f){
+        if(editingName||mutatingNames||label.Parent is not DockPanel panel||label.DataContext is not Film shown||shown.Key!=f.Key)return;
+        var box=new TextBox{Text=FilmNaming.BaseTitle(f,settings),MinWidth=30,ToolTip="Sửa tên phim · Enter lưu, Esc hủy"};
+        editingName=true;scanCancel?.Cancel();label.Visibility=Visibility.Collapsed;panel.Children.Add(box);
         bool finished=false;
-        void Finish(bool save){if(finished)return;finished=true;editingName=false;var text=box.Text.Trim();panel.Children.Remove(box);label.Visibility=Visibility.Visible;button.Visibility=Visibility.Visible;if(!save){RequestScan();return;}
-            try{if(text.Length==0)throw new IOException("Tên phim không được để trống.");var current=films.FirstOrDefault(x=>x.Folder.Equals(f.Folder,StringComparison.OrdinalIgnoreCase))??throw new IOException("Thư mục đã thay đổi; bấm F5.");
+        void Finish(bool save){if(finished)return;finished=true;editingName=false;var text=box.Text.Trim();panel.Children.Remove(box);label.Visibility=Visibility.Visible;if(!save){RequestScan();return;}
+            try{if(text.Length==0)throw new IOException("Tên phim không được để trống.");var current=Resolve(f,CurrentLibrary());
                 string title=FilmNaming.SafeName(text);string name=FilmNaming.StatusName(settings.Status(current.Key)==2,FilmNaming.Numbered(current.Name).Number,title,FilmNaming.Season(current));
                 CommitNames(new[]{(current,name)},_=>new NamePreference(title,null,null,name,true));
             }catch(Exception ex){MessageBox.Show(this,ex.Message,"Không đổi được tên",MessageBoxButton.OK,MessageBoxImage.Warning);RequestScan();}}
         box.PreviewKeyDown+=(_,args)=>{if(args.Key==Key.Enter||args.Key==Key.Escape){args.Handled=true;Finish(args.Key==Key.Enter);}};
-        box.LostKeyboardFocus+=(_,_)=>Finish(false);
+        box.LostKeyboardFocus+=(_,_)=>Finish(false);box.Unloaded+=(_,_)=>{if(!finished){finished=true;editingName=false;Dispatcher.BeginInvoke(new Action(RequestScan));}};box.Focus();box.SelectAll();
     }
     static bool Equivalent(Film[] a,Film[] b){if(a.Length!=b.Length)return false;for(int i=0;i<a.Length;i++){var x=a[i];var y=b[i];if((x with{Tags=y.Tags,Cast=y.Cast,Mp4Paths=y.Mp4Paths})!=y||!x.Tags.SequenceEqual(y.Tags)||!x.Cast.SequenceEqual(y.Cast)||!x.Mp4Paths.SequenceEqual(y.Mp4Paths))return false;}return true;}
     void ReadExplorerSort(){if(!ready||closing)return;var next=settings.FollowExplorer?ExplorerSort.Read(settings.Root):null;if(next!=explorerSort){explorerSort=next;Rebuild(true);}else UpdateSortLabel();}
@@ -274,7 +299,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
     static T? FindVisual<T>(DependencyObject parent) where T:DependencyObject {for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){var c=VisualTreeHelper.GetChild(parent,i);if(c is T t)return t;var nested=FindVisual<T>(c);if(nested!=null)return nested;}return null;}
     Film[][] PackRows(Film[][] groups){
-        if(ListMode)return groups.SelectMany(g=>g).Select(f=>new[]{f}).ToArray();
+        if(ListMode)return groups.SelectMany((g,i)=>g.Select((f,j)=>new[]{f with{GroupGap=i>0&&j==0}})).ToArray();
         double available=Math.Max(CardWidth+settings.Look.Spacing,FilmList.ActualWidth-settings.Look.ScrollWidth-4);
         double card=CardWidth+settings.Look.Spacing,extra=2*settings.Look.Spacing;
         var packed=new List<Film[]>();var row=new List<Film>();double used=0;
@@ -285,7 +310,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }}
         if(row.Count>0)packed.Add(row.ToArray());return packed.ToArray();
     }
-    public Thickness GroupGapMargin=>new(2*settings.Look.Spacing,0,0,0);
+    public double GroupGapWidth=>2*settings.Look.Spacing;
+    public double GroupStarSize=>Math.Min(18,Math.Max(5,GroupGapWidth-2));
     void ListSizeChanged(object sender,SizeChangedEventArgs e){if(!ready||!e.WidthChanged)return;layoutTimer.Stop();layoutTimer.Start();}
     void RowMouseWheel(object sender,MouseWheelEventArgs e){if(e.Handled)return;var sv=FindVisual<ScrollViewer>(FilmList);if(sv!=null){sv.ScrollToVerticalOffset(sv.VerticalOffset-e.Delta/120.0*80);e.Handled=true;}}
     void SearchChanged(object sender,TextChangedEventArgs e){if(ready)Rebuild(false);}
@@ -316,18 +342,24 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     void MarkDone(object sender,RoutedEventArgs e)=>Mark(sender,1);
     void MarkUndone(object sender,RoutedEventArgs e)=>Mark(sender,0);
     void MarkSkipped(object sender,RoutedEventArgs e)=>Mark(sender,2);
-    void Mark(object sender,int value){if(sender is not FrameworkElement{DataContext:Film f})return;int before=settings.Status(f.Key);if(before==value)return;
-        if(value==2||before==2){try{
-            string title=FilmNaming.BaseTitle(f,settings,false);var name=FilmNaming.StatusName(value==2,null,title,FilmNaming.Season(f));
-            CommitNames(new[]{(f,name)},x=>{settings.Names.TryGetValue(x.Key,out var pref);return pref==null?null:pref with{QueueTitle=null};},value);
-        }catch(Exception ex){MessageBox.Show(this,ex.Message,"Không đổi được trạng thái",MessageBoxButton.OK,MessageBoxImage.Warning);RequestScan();}return;}
-        settings.SetStatus(f.Key,value);if(!SaveSettings(true)){settings.SetStatus(f.Key,before);return;}Rebuild(true);}
+    void Mark(object sender,int value){
+        if(mutatingNames||editingName||sender is not FrameworkElement{DataContext:Film selected})return;
+        try{
+            var all=CurrentLibrary();var f=Resolve(selected,all);FilmNaming.ObserveName(f,settings);
+            int before=settings.Status(f.Key);if(before==value)return;
+            if(value==2||before==2){
+                string title=FilmNaming.Split(f.Name,FilmNaming.Season(f).HasValue).Base;
+                var name=FilmNaming.StatusName(value==2,null,title,FilmNaming.Season(f));
+                CommitNames(new[]{(f,name)},x=>{settings.Names.TryGetValue(x.Key,out var pref);return (pref??new NamePreference()) with{QueueTitle=null,ManualFolder=FilmNaming.HasTitle(x,settings)||pref?.ManualFolder==true};},value);
+            }else{settings.SetStatus(f.Key,value);if(!SaveSettings(true)){settings.SetStatus(f.Key,before);return;}films=all.OrderBy(x=>x.Folder,StringComparer.OrdinalIgnoreCase).ToArray();Rebuild(true);RequestScan();}
+        }catch(Exception ex){MessageBox.Show(this,ex.Message,"Không đổi được trạng thái",MessageBoxButton.OK,MessageBoxImage.Warning);RequestScan();}
+    }
 
     void ApplyAppearance(){
         settings.Look.Normalize(); var a=settings.Look;
         foreach(var pair in new[]{("Bg",a.Background),("Panel",a.Panel),("Accent",a.Accent),("TextBrush",a.Text),("TipBg",a.TipBackground),("TipFg",a.TipText)})
             Application.Current.Resources[pair.Item1]=new SolidColorBrush((Color)ColorConverter.ConvertFromString(pair.Item2));
-        foreach(var prop in new[]{nameof(LookRadius),nameof(PosterRadius),nameof(CardMargin),nameof(GroupGapMargin),nameof(TabWidth),nameof(TitleSize),nameof(TitleHeight),nameof(InfoSize),nameof(CountVisibility),nameof(SizeVisibility),nameof(ReleaseVisibility),nameof(HoverBrush)}) PropertyChanged?.Invoke(this,new(prop));
+        foreach(var prop in new[]{nameof(LookRadius),nameof(PosterRadius),nameof(CardMargin),nameof(GroupGapWidth),nameof(GroupStarSize),nameof(TabWidth),nameof(TitleSize),nameof(TitleHeight),nameof(InfoSize),nameof(CountVisibility),nameof(SizeVisibility),nameof(ReleaseVisibility),nameof(HoverBrush)}) PropertyChanged?.Invoke(this,new(prop));
         Application.Current.Resources["ScrollWidth"]=a.ScrollWidth;
         Icon=IconTools.Load(settings.IconPath)??IconTools.DefaultIcon();
     }

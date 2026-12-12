@@ -77,14 +77,15 @@ public static class FilmNaming
     }
     // Close released gaps without resetting numbering before the first released number.
     // A number still held by another season is never released.
-    public static (Film Film,string Name)[] CompactPlan(IEnumerable<Film> all,IEnumerable<(Film Film,string Name)> primary,IEnumerable<int> released){
+    public static (Film Film,string Name)[] CompactPlan(IEnumerable<Film> all,IEnumerable<(Film Film,string Name)> primary,IEnumerable<int> released,int? compactFrom=null){
         var changes=primary.ToDictionary(x=>x.Film.Folder,x=>x,StringComparer.OrdinalIgnoreCase);
         var effective=all.Select(f=>changes.TryGetValue(f.Folder,out var x)?x:(Film:f,Name:f.Name)).ToArray();
         var used=effective.Select(x=>Numbered(x.Name).Number).OfType<int>().Distinct().OrderBy(x=>x).ToArray();
         var freed=released.Concat(changes.Values.Select(x=>Numbered(x.Film.Name).Number).OfType<int>()).Where(n=>n>0&&!used.Contains(n)).DefaultIfEmpty(0).Min();
+        if(compactFrom is int start&&start>0)freed=freed==0?start:Math.Min(freed,start);
         if(freed==0)return changes.Values.ToArray();
         var map=new Dictionary<int,int>();int next=freed;
-        foreach(int n in used.Where(n=>n>freed))map[n]=next++;
+        foreach(int n in used.Where(n=>n>=freed))map[n]=next++;
         foreach(var x in effective){var parsed=Numbered(x.Name);if(parsed.Number is int n&&map.TryGetValue(n,out var target)&&target!=n)changes[x.Film.Folder]=(x.Film,SafeName($"{target}. {parsed.Body}"));}
         return changes.Values.ToArray();
     }
@@ -122,13 +123,32 @@ public static class FilmNaming
         if(result.Length>200)throw new IOException("Tên thư mục quá dài (tối đa 200 ký tự).");
         return result;
     }
-    public static int QueueNumber(Film[] group,IEnumerable<Film> all,IEnumerable<int>? released=null)
+    public static int FirstFree(IEnumerable<Film> all){
+        var used=all.Select(f=>Numbered(f.Name).Number).OfType<int>().ToHashSet();
+        int n=1;while(used.Contains(n))n=checked(n+1);return n;
+    }
+    public static Film[] QueueMembers(Film selected,IEnumerable<Film> all,Settings s,bool remove){
+        var eligible=Related(selected,all).Where(f=>s.Status(f.Key)!=2&&!IsSkippedName(f.Name)).ToArray();
+        var current=Numbered(selected.Name).Number;
+        // Selecting an already numbered part must not automatically add freshly downloaded parts.
+        if(current.HasValue)return eligible.Where(f=>Numbered(f.Name).Number==current).ToArray();
+        if(remove)return [];
+        var numbers=eligible.Select(f=>Numbered(f.Name).Number).OfType<int>().Distinct().ToArray();
+        if(numbers.Length>1)throw new IOException("Bộ phim có nhiều số khác nhau; hãy kiểm tra trước khi xếp hàng phần mới.");
+        return eligible;
+    }
+    public static int QueueNumber(Film[] group,IEnumerable<Film> all,IEnumerable<int>? released=null,Film? selected=null)
     {
-        var nums=group.Select(f=>Numbered(f.Name).Number).Where(n=>n.HasValue).Select(n=>n!.Value).Distinct().ToArray();
-        if(nums.Length>1)throw new IOException("Các phần đang có nhiều số thứ tự khác nhau. Hãy thống nhất số trước khi xếp hàng.");
-        if(nums.Length==1){if(all.Any(f=>!group.Any(g=>g.Folder.Equals(f.Folder,StringComparison.OrdinalIgnoreCase))&&Numbered(f.Name).Number==nums[0]))throw new IOException("Số thứ tự đã được dùng bởi bộ phim khác; hãy kiểm tra lại kho.");return nums[0];}
-        var used=all.Select(f=>Numbered(f.Name).Number??0).ToHashSet();
-        return checked(used.DefaultIfEmpty().Max()+1);
+        var nums=group.Select(f=>Numbered(f.Name).Number).OfType<int>().Distinct().ToArray();
+        if(nums.Length>1)throw new IOException("Các phần đang có nhiều số thứ tự khác nhau.");
+        var snapshot=all.ToArray();var free=FirstFree(snapshot);
+        if(nums.Length==1){
+            var n=nums[0];
+            if(snapshot.Any(f=>!group.Any(g=>g.Folder.Equals(f.Folder,StringComparison.OrdinalIgnoreCase))&&Numbered(f.Name).Number==n))throw new IOException("Số thứ tự đang được phần phim khác sử dụng.");
+            // New part joins the existing number; a deliberate requeue uses an existing gap, not the new tail number.
+            return selected!=null&&Numbered(selected.Name).Number.HasValue&&free<=snapshot.Select(f=>Numbered(f.Name).Number??0).DefaultIfEmpty(0).Max()?free:n;
+        }
+        return free;
     }
     // Preflight all destinations; rename videos first, then directories. Roll back in reverse order on failure.
     public static bool NeedsVideoRename(Film f,string name)=>VideoPlan(f,name,f.Mp4Paths).Count>0;
@@ -171,7 +191,7 @@ public static class FilmNaming
         var destinations=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var movingDirectories=moves.Where(m=>m.Directory).Select(m=>m.Old).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach(var m in moves){if(!destinations.Add(m.New)||(!string.Equals(m.Old,m.New,StringComparison.OrdinalIgnoreCase)&&(Directory.Exists(m.New)||File.Exists(m.New))&&!(m.Directory&&movingDirectories.Contains(m.New)&&Directory.Exists(m.New))))throw new IOException("Đã tồn tại thư mục/tệp: "+m.New);
-            if(!m.Directory){using var check=new FileStream(m.Old,FileMode.Open,FileAccess.Read,FileShare.None);}}
+            }
         var completed=new List<(string Old,string New,bool Directory)>();
         void Execute(string old,string next,bool dir){Rename(old,next,dir);completed.Add((old,next,dir));}
         try{

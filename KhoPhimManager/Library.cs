@@ -18,6 +18,7 @@ public sealed record Film(string Key, string Folder, string Name, string Poster,
     public string Summary => $"{VideoCount} video  ·  {Library.Size(Bytes)}";
     public string SizeLabel => Library.Size(Bytes);
     public string CountLabel => $"{VideoCount} video";
+    public string SeasonLabel => FilmNaming.Season(this) is int n?$"S{n}":"";
 }
 public sealed record ScanResult(Film[] Films, string Warning, long? Available, long? Total);
 public static class Library
