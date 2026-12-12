@@ -3,6 +3,7 @@ using System.Text.Json;
 namespace KhoPhimManager;
 public sealed class Settings
 {
+    public HashSet<int> ReleasedNumbers {get;set;}=new();
     public Dictionary<string,NamePreference> Names {get;set;}=new(StringComparer.Ordinal);
     public Appearance Look {get;set;}=new();
     public string IconPath {get;set;}="";
@@ -32,7 +33,7 @@ public sealed class Settings
         foreach(string candidate in new[]{file,file+".bak"}) try {
             if(!File.Exists(candidate)) continue;
             var s=JsonSerializer.Deserialize<Settings>(File.ReadAllText(candidate))??new Settings();
-            s.Names??=new(); s.Look??=new(); s.Look.Normalize(); s.IconPath??=""; s.TranslationModel??="gemini-2.5-flash"; s.TranslationProvider??="none"; s.Root??=""; s.Done??=new(); s.Skipped??=new(); s.Skipped.ExceptWith(s.Done); s.ApiBase??=""; s.Zoom=double.IsFinite(s.Zoom)?Math.Clamp(s.Zoom,75,270):180;
+            s.ReleasedNumbers??=new(); s.Names??=new(); s.Look??=new(); s.Look.Normalize(); s.IconPath??=""; s.TranslationModel??="gemini-2.5-flash"; s.TranslationProvider??="none"; s.Root??=""; s.Done??=new(); s.Skipped??=new(); s.Skipped.ExceptWith(s.Done); s.ApiBase??=""; s.Zoom=double.IsFinite(s.Zoom)?Math.Clamp(s.Zoom,75,270):180;
             if(s.Sort is not ("name" or "modified" or "created" or "size")) s.Sort="name";
             return s;
         } catch(IOException) { } catch(UnauthorizedAccessException) { } catch(JsonException) { }

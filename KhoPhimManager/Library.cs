@@ -9,6 +9,7 @@ namespace KhoPhimManager;
 public sealed record CastMember(string Name, string Role, string UserId);
 public sealed record Film(string Key, string Folder, string Name, string Poster, long PosterStamp, string Id, string OriginalTitle, string Intro, int? EpisodeCount, bool? Complete, string[] Tags, CastMember[] Cast, string Rating, string MetadataFolder, string CoverUrl, int VideoCount, long Bytes, DateTime Created, DateTime Modified, string Warning)
 {
+    public string[] Mp4Paths {get;init;}=[];
     public string? DisplayOverride {get;init;}
     public string DisplayName => DisplayOverride??Name;
     public string Release => Complete switch { true => "Hoàn thành", false => "Đang ra", _ => "Chưa rõ" };
@@ -63,21 +64,21 @@ public static class Library
                 if(e.TryGetProperty("rating",out var r) && r.ValueKind!=JsonValueKind.Null) rating=r.ValueKind==JsonValueKind.String ? r.GetString()??"" : r.GetRawText();
             } else warning="Thiếu Series.json";
         } catch (Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException) { warning="Không đọc được Series.json: "+ex.Message; }
-        long bytes=0; int videos=0;
+        long bytes=0; int videos=0;var mp4=new List<string>();
         var dirs=new Stack<string>(); dirs.Push(folder);
         while(dirs.TryPop(out var dir)) {
             ct.ThrowIfCancellationRequested();
             try {
                 foreach(var file in Directory.EnumerateFiles(dir,"*",SafeOptions)) {
                     ct.ThrowIfCancellationRequested(); if(!Extensions.Contains(Path.GetExtension(file))) continue;
-                    try { bytes+=new FileInfo(file).Length; videos++; } catch(IOException) { } catch(UnauthorizedAccessException) { }
+                    try { bytes+=new FileInfo(file).Length; videos++; if(Path.GetExtension(file).Equals(".mp4",StringComparison.OrdinalIgnoreCase))mp4.Add(file); } catch(IOException) { } catch(UnauthorizedAccessException) { }
                 }
                 foreach(var sub in Directory.EnumerateDirectories(dir,"*",SafeOptions)) dirs.Push(sub);
             } catch(IOException) { } catch(UnauthorizedAccessException) { }
         }
         long stamp=0; if(File.Exists(poster)) { try { stamp=File.GetLastWriteTimeUtc(poster).Ticks; } catch { } } else poster="";
         string key=Identity.Get(folder) ?? (!string.IsNullOrWhiteSpace(id) ? "series:"+id : "path:"+Path.GetFullPath(folder).ToUpperInvariant());
-        return new(key,folder,info.Name,poster,stamp,id,title,intro,episodes,complete,tags,cast,rating,metadataFolder,cover,videos,bytes,info.CreationTime,info.LastWriteTime,warning);
+        return new(key,folder,info.Name,poster,stamp,id,title,intro,episodes,complete,tags,cast,rating,metadataFolder,cover,videos,bytes,info.CreationTime,info.LastWriteTime,warning){Mp4Paths=mp4.OrderBy(x=>x,StringComparer.OrdinalIgnoreCase).ToArray()};
     }
     [DllImport("shlwapi.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int StrCmpLogicalW(string a,string b);
     public static int CompareName(string a,string b) { int result=OperatingSystem.IsWindows()?StrCmpLogicalW(a,b):StringComparer.CurrentCultureIgnoreCase.Compare(a,b); return result!=0?result:StringComparer.Ordinal.Compare(a,b); }

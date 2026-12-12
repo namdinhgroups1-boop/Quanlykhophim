@@ -15,8 +15,11 @@ public static class FilmOnline
     public static string? Url(string? id)=>id!=null&&Regex.IsMatch(id,@"\A[0-9]{1,32}\z")?"https://hongguoduanju.com/detail?series_id="+id:null;
     public static string Key(params string[] values)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(values))));
     static string CachePath(string name)=>Path.Combine(Settings.DataDirectory,"details",name+".json");
-    static T? Load<T>(string name) where T:class {try{return JsonSerializer.Deserialize<T>(File.ReadAllText(CachePath(name)));}catch{return null;}}
-    static void Store<T>(string name,T value){var p=CachePath(name);Directory.CreateDirectory(Path.GetDirectoryName(p)!);var temp=p+"."+Guid.NewGuid().ToString("N")+".tmp";try{File.WriteAllText(temp,JsonSerializer.Serialize(value));File.Move(temp,p,true);}finally{if(File.Exists(temp))File.Delete(temp);}}
+    static readonly object CacheGate=new();
+    static readonly Dictionary<string,(object? Value,DateTime Until)> MemoryCache=new(StringComparer.Ordinal);
+    static void Remember(string name,object? value){if(MemoryCache.Count>=4096&&!MemoryCache.ContainsKey(name))MemoryCache.Remove(MemoryCache.Keys.First());MemoryCache[name]=(value,DateTime.UtcNow.AddSeconds(value==null?10:120));}
+    static T? Load<T>(string name) where T:class {lock(CacheGate){if(MemoryCache.TryGetValue(name,out var hit)&&hit.Until>DateTime.UtcNow)return hit.Value as T;T? result=null;try{result=JsonSerializer.Deserialize<T>(File.ReadAllText(CachePath(name)));}catch{}Remember(name,result);return result;}}
+    static void Store<T>(string name,T value){lock(CacheGate){var p=CachePath(name);Directory.CreateDirectory(Path.GetDirectoryName(p)!);var temp=p+"."+Guid.NewGuid().ToString("N")+".tmp";try{File.WriteAllText(temp,JsonSerializer.Serialize(value));File.Move(temp,p,true);Remember(name,value);}finally{if(File.Exists(temp))File.Delete(temp);}}}
     public static PageInfo? CachedPage(string id){var p=Url(id)==null?null:Load<PageInfo>("page-"+Key(id));return p?.Intro!=null&&p.Seasons!=null?p:null;}
     public static Translation? CachedTranslation(string title,string intro)=>Load<Translation>("vi-"+Key(title,intro));
     public static string? CachedTitle(string title,string intro,string id){

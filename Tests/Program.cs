@@ -70,7 +70,7 @@ try {
     FilmNaming.Move(plan);
     var queued=Library.Scan(queueRoot,CancellationToken.None).Films;
     Assert(queued.Count(x=>x.Name.StartsWith("15. Ngũ linh căn tu tiên S"))==3,"Rename all related folders");
-    Assert(queued.Where(x=>x.Name.StartsWith("15.")).All(x=>File.Exists(Path.Combine(x.Folder,"01.mp4"))),"Preserve video files during rename");
+    Assert(queued.Where(x=>x.Name.StartsWith("15.")).All(x=>File.Exists(Path.Combine(x.Folder,FilmNaming.VideoTitle(x.Name)+".mp4"))),"Rename single MP4 without queue prefix");
     var restored=queued.Where(x=>x.Name.StartsWith("15.")).Select(x=>(Film:x,Name:FilmNaming.Format(null,"Ngũ linh căn tu tiên",FilmNaming.Season(x)))).ToArray();
     FilmNaming.Move(restored);
     var unqueued=Library.Scan(queueRoot,CancellationToken.None).Films;
@@ -84,5 +84,21 @@ try {
     Assert(collision&&Directory.Exists(edit.Folder)&&Directory.Exists(other.Folder),"Reject existing destination without deleting data");
     Assert(FilmNaming.SafeName("A: B / C") == "A B C"&&FilmNaming.SafeName("CON")=="_CON","Sanitize Windows names");
     Assert(FilmNaming.Format(24,"Phim lẻ",null)=="24. Phim lẻ","No fabricated season for unnumbered single film");
+    Assert(FilmNaming.Groups(unqueued).Length==2,"One row per series with related seasons");
+    Assert(FilmNaming.QueueNumber(ungroup,unqueued,new[]{15,23})==15,"Reuse released number but not occupied number");
+    var skipName=FilmNaming.StatusName(true,15,"Ngũ linh căn tu tiên",1);
+    Assert(skipName=="X - Ngũ linh căn tu tiên S1"&&FilmNaming.VideoTitle(skipName)=="Ngũ linh căn tu tiên S1","Skipped folder prefix is not included in MP4");
+    FilmNaming.Move(new[]{(edit,skipName)});
+    var skip=Library.Read(Path.Combine(queueRoot,skipName),CancellationToken.None);
+    Assert(File.Exists(Path.Combine(skip.Folder,"Ngũ linh căn tu tiên S1.mp4")),"MP4 remains unnumbered on skip");
+    upgraded.SetStatus(skip.Key,2);upgraded.ReleasedNumbers.Add(15);upgraded.Save(legacy);
+    Assert(Settings.Load(legacy).ReleasedNumbers.Contains(15),"Persist released number");
+    Assert(FilmNaming.Desired(skip,upgraded).StartsWith("X - "),"Retain skip marker during normalization");
+    var multi=Make("26. Nhiều tập","多集","905");File.WriteAllText(Path.Combine(multi.Folder,"02.mp4"),"episode2");
+    multi=Library.Read(multi.Folder,CancellationToken.None);FilmNaming.Move(new[]{(multi,"26. Nhiều tập mới")});
+    var multiNew=Path.Combine(queueRoot,"26. Nhiều tập mới");Assert(File.Exists(Path.Combine(multiNew,"01.mp4"))&&File.Exists(Path.Combine(multiNew,"02.mp4")),"Keep unique episode names with multiple MP4s");
+    var blocked=Make("Phim khóa","锁","906");Directory.CreateDirectory(Path.Combine(blocked.Folder,"Tên mới.mp4"));
+    bool mp4Collision=false;try{FilmNaming.Move(new[]{(blocked,"Tên mới")});}catch(IOException){mp4Collision=true;}
+    Assert(mp4Collision&&File.Exists(Path.Combine(blocked.Folder,"01.mp4")),"Reject MP4 destination collision before moving");
     Console.WriteLine($"All {checks} checks passed.");
 } finally { Directory.Delete(temp,true); }

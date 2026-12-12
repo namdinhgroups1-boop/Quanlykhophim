@@ -1,7 +1,7 @@
-Kho Phim Manager V2.0 — trạng thái kiểm tra
-- Nguồn: KhoPhimManager-v1.1.1-source(2).zip; không lấy V1.2.2 Preview làm cơ sở.
-- Chỉnh sửa theo 3 yêu cầu; không thực hiện 04 và 05 đã bỏ.
-- Bổ sung các ca test giữ số cũ, cấp số mới, nhóm phần, đổi tên thư mục, giữ video, bỏ xếp hàng, tên thủ công, lưu cài đặt và chống trùng tên.
-- Đã kiểm tra tĩnh cấu trúc XML/XAML, workflow và ZIP. Chưa biên dịch C# hoặc chạy test vì môi trường hiện tại không có .NET SDK/WPF Windows.
-- Chưa kiểm thử GUI, API thật, thao tác trên kho phim thật; chưa phát hành EXE. GitHub Actions chạy test trước khi publish.
-- Nên thử trên bản sao kho phim và sao lưu LocalAppData trước khi chạy. Tên thư mục cũ có số cuối có thể mơ hồ; kiểm tra danh sách trước khi xếp hàng.
+Kho Phim Manager V2.1 — trạng thái kiểm tra
+- Nguồn: KhoPhimManager-v2.0-source.zip.
+- Đã chỉnh sửa mã nguồn theo 10 yêu cầu. Bổ sung test về đổi tên MP4, trạng thái X, số giải phóng, nhóm phim, giữ tên tập lẻ và chống trùng đích.
+- Kiểm tra tĩnh XML/XAML, cấu trúc ZIP và workflow. Chưa biên dịch C# hoặc chạy test vì môi trường không có .NET SDK/WPF Windows.
+- Chưa kiểm thử GUI, API thật, Clipboard và thao tác trên kho phim thật. GitHub Actions chạy test trước khi publish EXE.
+- Mốc tải về ước lượng từ ngày tạo thư mục. Chỉ 3 tab kho nội bộ có trong V2.0. Các hộp thoại công cụ con (chọn màu/tệp) vẫn giữ. Tùy chỉnh giao diện/dịch thuật nằm trong tab Cài đặt.
+- Sao lưu kho và LocalAppData trước khi chạy; không chạy song song các phiên bản.

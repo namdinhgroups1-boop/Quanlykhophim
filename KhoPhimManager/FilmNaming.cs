@@ -7,14 +7,15 @@ public static class FilmNaming
 {
     public static (int? Number,string Body) Numbered(string name)
     {
+        name=Regex.Replace(name.Trim(),@"^X\s*-\s*","",RegexOptions.IgnoreCase);
         var m=Regex.Match(name.Trim(),@"^(\d+)\s*[._]\s*(.+)$");
         return m.Success&&int.TryParse(m.Groups[1].Value,out var n)&&n>0?(n,m.Groups[2].Value.Trim()):(null,name.Trim());
     }
     public static (string Base,int? Season) Split(string title,bool legacy=false)
     {
         title=Numbered(title).Body;
-        var m=Regex.Match(title,@"^(.*?)[\s:：\-]*第([一二三四五六七八九十两0-9]+)[季部]\s*$");
-        if(!m.Success)m=Regex.Match(title,@"^(.*?)[\s:：\-]+(?:Phần|Mùa|Season|S)\s*([0-9]+)\s*$",RegexOptions.IgnoreCase);
+        var m=Regex.Match(title,@"^(.*?)[\s:：—–\-]*第([一二三四五六七八九十两0-9]+)[季部]\s*$");
+        if(!m.Success)m=Regex.Match(title,@"^(.*?)[\s:：—–\-]+(?:Phần|Mùa|Season|S)\s*([0-9]+)\s*$",RegexOptions.IgnoreCase);
         if(!m.Success&&legacy)m=Regex.Match(title,@"^(.*?)\s+([0-9]+)\s*$");
         if(!m.Success||string.IsNullOrWhiteSpace(m.Groups[1].Value))return (title,null);
         var val=m.Groups[2].Value;
@@ -35,24 +36,7 @@ public static class FilmNaming
         return legacy;
     }
     static string GroupBase(Film f)=>!string.IsNullOrWhiteSpace(f.OriginalTitle)?Split(f.OriginalTitle,Season(f).HasValue).Base:Split(f.Name,Season(f).HasValue).Base;
-    public static Film[] Related(Film selected,IEnumerable<Film> all)
-    {
-        var list=all.ToArray();var group=new HashSet<string>(StringComparer.OrdinalIgnoreCase){selected.Folder};
-        var ids=new HashSet<string>(StringComparer.Ordinal);if(selected.Id.Length>0)ids.Add(selected.Id);
-        bool changed;do{
-            changed=false;
-            foreach(var f in list){
-                bool same=group.Contains(f.Folder)|| (f.Id.Length>0&&ids.Contains(f.Id)) ||
-                    ((Season(selected).HasValue||Season(f).HasValue)&&GroupBase(selected).Length>0&&
-                    (string.Equals(GroupBase(selected),GroupBase(f),StringComparison.OrdinalIgnoreCase)||
-                    ((string.IsNullOrWhiteSpace(selected.OriginalTitle)||string.IsNullOrWhiteSpace(f.OriginalTitle))&&string.Equals(Split(selected.Name,true).Base,Split(f.Name,true).Base,StringComparison.OrdinalIgnoreCase))));
-                if(!same)continue;
-                changed|=group.Add(f.Folder);if(f.Id.Length>0)changed|=ids.Add(f.Id);
-                foreach(var s in FilmOnline.CachedPage(f.Id)?.Seasons??[])if(s.Id.Length>0)changed|=ids.Add(s.Id);
-            }
-        }while(changed);
-        return list.Where(f=>group.Contains(f.Folder)).ToArray();
-    }
+    public static Film[] Related(Film selected,IEnumerable<Film> all)=>Groups(all.ToArray()).FirstOrDefault(g=>g.Any(f=>f.Folder.Equals(selected.Folder,StringComparison.OrdinalIgnoreCase)))??[selected];
     public static string? Translated(Film f)=>FilmOnline.CachedTitle(f.OriginalTitle,f.Intro,f.Id);
     public static string BaseTitle(Film f,Settings s,bool queue=true)
     {
@@ -68,7 +52,35 @@ public static class FilmNaming
     }
     public static bool HasTitle(Film f,Settings s)=>(s.Names.TryGetValue(f.Key,out var p)&&(!string.IsNullOrWhiteSpace(p.ManualTitle)||!string.IsNullOrWhiteSpace(p.QueueTitle)))||!string.IsNullOrWhiteSpace(Translated(f));
     public static string Format(int? number,string title,int? season)=>SafeName((number.HasValue?$"{number}. ":"")+title+(season.HasValue?$" S{season}":""));
-    public static string Desired(Film f,Settings s)=>HasTitle(f,s)?Format(Numbered(f.Name).Number,BaseTitle(f,s),Season(f)):f.Name;
+    public static string Desired(Film f,Settings s){
+        var skipped=s.Status(f.Key)==2;
+        if(!HasTitle(f,s)&&!skipped&&!IsSkippedName(f.Name))return f.Name;
+        return StatusName(skipped,Numbered(f.Name).Number,BaseTitle(f,s,!skipped),Season(f));
+    }
+    public static bool IsSkippedName(string name)=>Regex.IsMatch(name.Trim(),@"^X\s*-\s*",RegexOptions.IgnoreCase);
+    public static string StatusName(bool skipped,int? number,string title,int? season)=>SafeName((skipped?"X - ":"")+Format(skipped?null:number,title,season));
+    public static string VideoTitle(string name)=>SafeName(Numbered(name).Body);
+    // Build groups by the same original series title/ID and cached season links. No network calls.
+    public static Film[][] Groups(Film[] all){
+        int[] parent=Enumerable.Range(0,all.Length).ToArray();
+        int Find(int i){while(parent[i]!=i){parent[i]=parent[parent[i]];i=parent[i];}return i;}
+        void Union(int a,int b){a=Find(a);b=Find(b);if(a!=b)parent[b]=a;}
+        var ids=new Dictionary<string,int>(StringComparer.Ordinal);var bases=new Dictionary<string,List<int>>(StringComparer.OrdinalIgnoreCase);
+        var season=all.Select(Season).ToArray();
+        for(int i=0;i<all.Length;i++){
+            var f=all[i];if(f.Id.Length>0){if(ids.TryGetValue(f.Id,out int prev))Union(i,prev);else ids[f.Id]=i;}
+            var key=Split(string.IsNullOrWhiteSpace(f.OriginalTitle)?f.Name:f.OriginalTitle,season[i].HasValue).Base;
+            if(key.Length>0){if(!bases.TryGetValue(key,out var members))bases[key]=members=new();members.Add(i);}
+        }
+        foreach(var members in bases.Values)if(members.Any(i=>season[i].HasValue))foreach(var i in members)Union(members[0],i);
+        // For old folders without metadata, match the local base only when at least one side lacks the original title.
+        var localNames=Enumerable.Range(0,all.Length).GroupBy(i=>Split(all[i].Name,season[i].HasValue).Base,StringComparer.OrdinalIgnoreCase);
+        foreach(var g in localNames){var members=g.ToArray();if(!members.Any(i=>season[i].HasValue))continue;var unknown=members.Where(i=>string.IsNullOrWhiteSpace(all[i].OriginalTitle)).ToArray();
+            var knownRoots=members.Where(i=>!string.IsNullOrWhiteSpace(all[i].OriginalTitle)).Select(Find).Distinct().ToArray();
+            if(unknown.Length>0&&knownRoots.Length<=1){foreach(var i in unknown)Union(unknown[0],i);if(knownRoots.Length==1)Union(unknown[0],knownRoots[0]);}}
+        for(int i=0;i<all.Length;i++){var f=all[i];if(f.Id.Length==0)continue;foreach(var r in FilmOnline.CachedPage(f.Id)?.Seasons??[]){if(r.Id.Length==0)continue;if(ids.TryGetValue(r.Id,out int j))Union(i,j);else ids[r.Id]=i;}}
+        return Enumerable.Range(0,all.Length).GroupBy(Find).Select(g=>g.OrderBy(i=>season[i]??0).ThenBy(i=>all[i].Name,StringComparer.OrdinalIgnoreCase).Select(i=>all[i]).ToArray()).ToArray();
+    }
     public static string SafeName(string text)
     {
         var invalid=Path.GetInvalidFileNameChars().Concat("<>:\"/\\|?*").ToHashSet();
@@ -79,28 +91,62 @@ public static class FilmNaming
         if(result.Length>200)throw new IOException("Tên thư mục quá dài (tối đa 200 ký tự).");
         return result;
     }
-    public static int QueueNumber(Film[] group,IEnumerable<Film> all)
+    public static int QueueNumber(Film[] group,IEnumerable<Film> all,IEnumerable<int>? released=null)
     {
         var nums=group.Select(f=>Numbered(f.Name).Number).Where(n=>n.HasValue).Select(n=>n!.Value).Distinct().ToArray();
         if(nums.Length>1)throw new IOException("Các phần đang có nhiều số thứ tự khác nhau. Hãy thống nhất số trước khi xếp hàng.");
         if(nums.Length==1){if(all.Any(f=>!group.Any(g=>g.Folder.Equals(f.Folder,StringComparison.OrdinalIgnoreCase))&&Numbered(f.Name).Number==nums[0]))throw new IOException("Số thứ tự đã được dùng bởi bộ phim khác; hãy kiểm tra lại kho.");return nums[0];}
-        return checked(all.Select(f=>Numbered(f.Name).Number??0).DefaultIfEmpty().Max()+1);
+        var used=all.Select(f=>Numbered(f.Name).Number??0).ToHashSet();
+        var free=(released??Enumerable.Empty<int>()).Where(n=>n>0&&!used.Contains(n)).DefaultIfEmpty(0).Min();
+        return free>0?free:checked(used.DefaultIfEmpty().Max()+1);
     }
-    // Validate every destination first; do not overwrite any existing file/folder. Roll back completed moves if a move fails.
+    // Preflight all destinations; rename videos first, then directories. Roll back in reverse order on failure.
+    public static bool NeedsVideoRename(Film f,string name)=>VideoPlan(f,name,f.Mp4Paths).Count>0;
+    static string[] FindMp4(string root){
+        var result=new List<string>();var dirs=new Stack<string>();dirs.Push(root);
+        var options=new EnumerationOptions{AttributesToSkip=FileAttributes.ReparsePoint,IgnoreInaccessible=false};
+        while(dirs.TryPop(out var dir)){result.AddRange(Directory.EnumerateFiles(dir,"*",options).Where(x=>Path.GetExtension(x).Equals(".mp4",StringComparison.OrdinalIgnoreCase)));foreach(var sub in Directory.EnumerateDirectories(dir,"*",options))dirs.Push(sub);}
+        return result.ToArray();
+    }
+    static List<(string Old,string New,bool Directory)> VideoPlan(Film f,string name,IEnumerable<string> mp4){
+        var result=new List<(string Old,string New,bool Directory)>();var files=mp4.ToArray();
+        var title=VideoTitle(name);var oldTitle=VideoTitle(f.Name);
+        foreach(var file in files){
+            var stem=Path.GetFileNameWithoutExtension(file);string target;
+            bool episodeOnly=f.EpisodeCount is >1&&Regex.IsMatch(stem,@"^(?:Tập\s*|EP\s*)?\d+$",RegexOptions.IgnoreCase);
+            if(files.Length==1&&f.VideoCount<=1&&!episodeOnly)target=title;
+            else { // Multiple episodes: preserve individual identifiers, remove matching queue prefixes.
+                var parsed=Numbered(stem);var oldNumber=Numbered(f.Name).Number;
+                target=oldNumber.HasValue&&parsed.Number==oldNumber?parsed.Body:stem;
+                if(IsSkippedName(target))target=Numbered(target).Body;
+                if(!oldTitle.Equals(title,StringComparison.OrdinalIgnoreCase)&&target.StartsWith(oldTitle,StringComparison.OrdinalIgnoreCase)&&target.Length>oldTitle.Length&&" -_–—.".Contains(target[oldTitle.Length]))target=title+target[oldTitle.Length..];
+                // Bare episode filenames (01, 02, ...) are deliberately left alone.
+            }
+            if(string.Equals(stem,target,StringComparison.Ordinal))continue;
+            var next=Path.Combine(Path.GetDirectoryName(file)!,SafeName(target)+Path.GetExtension(file));
+            if(!string.Equals(file,next,StringComparison.Ordinal))result.Add((file,next,false));
+        }
+        return result;
+    }
     public static void Move(IReadOnlyList<(Film Film,string Name)> plan)
     {
         var targets=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var moves=new List<(string Old,string New)>();
+        var moves=new List<(string Old,string New,bool Directory)>();
         foreach(var item in plan){var old=item.Film.Folder;var next=Path.Combine(Path.GetDirectoryName(old)!,SafeName(item.Name));
             if(!targets.Add(next))throw new IOException("Hai phần có cùng tên đích: "+next);
             if(!Directory.Exists(old))throw new DirectoryNotFoundException(old);
-            if(string.Equals(old,next,StringComparison.Ordinal))continue;
-            if(!string.Equals(old,next,StringComparison.OrdinalIgnoreCase)&&(Directory.Exists(next)||File.Exists(next)))throw new IOException("Đã tồn tại thư mục/tệp: "+next);
-            moves.Add((old,next));
+            foreach(var video in VideoPlan(item.Film,item.Name,FindMp4(old)))moves.Add(video);
+            if(!string.Equals(old,next,StringComparison.Ordinal))moves.Add((old,next,true));
         }
-        var completed=new List<(string Old,string New)>();
-        try{foreach(var move in moves){Rename(move.Old,move.New);completed.Add(move);}}
-        catch(Exception ex){var errors=new List<string>();foreach(var move in completed.AsEnumerable().Reverse())try{Rename(move.New,move.Old);}catch(Exception rollback){errors.Add(rollback.Message);}throw new IOException(ex.Message+(errors.Count>0?" | Không khôi phục được một số thư mục: "+string.Join("; ",errors):" | Các thay đổi đã thực hiện được hoàn tác."),ex);}
+        var destinations=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var m in moves){if(!destinations.Add(m.New)||(!string.Equals(m.Old,m.New,StringComparison.OrdinalIgnoreCase)&&(Directory.Exists(m.New)||File.Exists(m.New))))throw new IOException("Đã tồn tại thư mục/tệp: "+m.New);
+            if(!m.Directory){using var check=new FileStream(m.Old,FileMode.Open,FileAccess.Read,FileShare.None);}}
+        var completed=new List<(string Old,string New,bool Directory)>();
+        try{foreach(var move in moves){Rename(move.Old,move.New,move.Directory);completed.Add(move);}}
+        catch(Exception ex){var errors=new List<string>();foreach(var move in completed.AsEnumerable().Reverse())try{Rename(move.New,move.Old,move.Directory);}catch(Exception rollback){errors.Add(rollback.Message);}throw new IOException(ex.Message+(errors.Count>0?" | Không khôi phục được một số tên: "+string.Join("; ",errors):" | Các thay đổi đã thực hiện được hoàn tác."),ex);}
     }
-    static void Rename(string old,string next){if(OperatingSystem.IsWindows()&&string.Equals(old,next,StringComparison.OrdinalIgnoreCase)){var temp=Path.Combine(Path.GetDirectoryName(old)!,".kpm-rename-"+Guid.NewGuid().ToString("N"));Directory.Move(old,temp);try{Directory.Move(temp,next);}catch{Directory.Move(temp,old);throw;}}else Directory.Move(old,next);}
+    static void Rename(string old,string next,bool directory){
+        void MovePath(string a,string b){if(directory)Directory.Move(a,b);else File.Move(a,b);}
+        if(OperatingSystem.IsWindows()&&string.Equals(old,next,StringComparison.OrdinalIgnoreCase)){var temp=Path.Combine(Path.GetDirectoryName(old)!,".kpm-rename-"+Guid.NewGuid().ToString("N"));MovePath(old,temp);try{MovePath(temp,next);}catch{MovePath(temp,old);throw;}}else MovePath(old,next);
+    }
 }
