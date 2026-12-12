@@ -11,6 +11,7 @@ public sealed record Film(string Key, string Folder, string Name, string Poster,
 {
     public string[] Mp4Paths {get;init;}=[];
     public string? DisplayOverride {get;init;}
+    public bool GroupGap {get;init;}
     public string DisplayName => DisplayOverride??Name;
     public string Release => Complete switch { true => "Hoàn thành", false => "Đang ra", _ => "Chưa rõ" };
     public string ReleaseColor => Complete switch { true => "#387F55", false => "#CE6408", _ => "#5C5752" };

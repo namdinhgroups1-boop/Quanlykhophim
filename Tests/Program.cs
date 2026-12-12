@@ -45,7 +45,7 @@ try {
     Assert(Library.Scan(Path.Combine(temp,"missing"),CancellationToken.None).Warning.Length>0,"Missing root handled");
     Assert(FilmOnline.Url(f.Id)=="https://hongguoduanju.com/detail?series_id=7644484244676283416"&&FilmOnline.Url("https://bad") is null,"Safe movie link");
     var appearance=new Appearance{Radius=90,TitleSize=1,Text="bad",Spacing=double.NaN};appearance.Normalize();Assert(appearance.Radius==28&&appearance.TitleSize==10&&appearance.Text=="#F4F1EE"&&appearance.Spacing==12,"Appearance bounds");
-    var legacy=Path.Combine(temp,"legacy.json");File.WriteAllText(legacy,JsonSerializer.Serialize(new{Root=root,Done=new[]{f.Key},Zoom=135}));var migrated=Settings.Load(legacy);Assert(migrated.Done.Contains(f.Key)&&migrated.Look.TitleSize==14&&migrated.TranslationProvider=="none","Read v1.0 settings without migration loss");
+    var legacy=Path.Combine(temp,"legacy.json");File.WriteAllText(legacy,JsonSerializer.Serialize(new{Root=root,Done=new[]{f.Key},Zoom=135}));var migrated=Settings.Load(legacy);Assert(migrated.Done.Contains(f.Key)&&migrated.Look.TitleSize==13&&migrated.TranslationProvider=="none","Read v1.0 settings without migration loss");
     migrated.Look.TitleSize=19;migrated.Save(legacy);Assert(Settings.Load(legacy).Look.TitleSize==19,"Persist appearance");
     var online=FilmOnline.ParsePage("<div>简介：陈默 &amp; 伙伴</div><a>69</a>");Assert(online.Intro=="陈默 & 伙伴"&&online.Seasons.Length==0,"Description and no guessed seasons");
     var structured=FilmOnline.ParsePage("""<script type="application/ld+json">{"@type":"TVSeries","description":"简介","containsSeason":[{"seasonNumber":2,"url":"https://hongguoduanju.com/detail?series_id=123"}]}</script>""");Assert(structured.Seasons.Length==1&&structured.Seasons[0].Id=="123","Read explicit structured season");
@@ -85,7 +85,7 @@ try {
     Assert(FilmNaming.SafeName("A: B / C") == "A B C"&&FilmNaming.SafeName("CON")=="_CON","Sanitize Windows names");
     Assert(FilmNaming.Format(24,"Phim lẻ",null)=="24. Phim lẻ","No fabricated season for unnumbered single film");
     Assert(FilmNaming.Groups(unqueued).Length==2,"One row per series with related seasons");
-    Assert(FilmNaming.QueueNumber(ungroup,unqueued,new[]{15,23})==15,"Reuse released number but not occupied number");
+    Assert(FilmNaming.QueueNumber(ungroup,unqueued,new[]{15,23})==24,"Append queue number; released numbers are compacted separately");
     var skipName=FilmNaming.StatusName(true,15,"Ngũ linh căn tu tiên",1);
     Assert(skipName=="X - Ngũ linh căn tu tiên S1"&&FilmNaming.VideoTitle(skipName)=="Ngũ linh căn tu tiên S1","Skipped folder prefix is not included in MP4");
     FilmNaming.Move(new[]{(edit,skipName)});
@@ -100,5 +100,30 @@ try {
     var blocked=Make("Phim khóa","锁","906");Directory.CreateDirectory(Path.Combine(blocked.Folder,"Tên mới.mp4"));
     bool mp4Collision=false;try{FilmNaming.Move(new[]{(blocked,"Tên mới")});}catch(IOException){mp4Collision=true;}
     Assert(mp4Collision&&File.Exists(Path.Combine(blocked.Folder,"01.mp4")),"Reject MP4 destination collision before moving");
+    // V2.2: external rename is remembered, and no cached/manual old title can overwrite it.
+    var renameSettings=new Settings();
+    var manual=Make("30. Tên trước S1","手工标题第一季","9901");
+    renameSettings.Names[manual.Key]=new NamePreference("Tên trước",null,null,manual.Name,true);
+    var externalName="30. Tên mới trong Windows S1";
+    Directory.Move(manual.Folder,Path.Combine(queueRoot,externalName));
+    var external=Library.Read(Path.Combine(queueRoot,externalName),CancellationToken.None);
+    Assert(FilmNaming.ObserveName(external,renameSettings),"Recognize externally renamed folder");
+    Assert(FilmNaming.Desired(external,renameSettings)==externalName&&renameSettings.Names[external.Key].ManualTitle=="Tên mới trong Windows","External name overrides prior preference");
+    FilmNaming.Move(new[]{(external,externalName)});
+    renameSettings.Save(legacy);var reloaded=Settings.Load(legacy);
+    Assert(FilmNaming.Desired(external,reloaded)==externalName&&!FilmNaming.ObserveName(external,reloaded),"Manual name survives restart and scan");
+    Assert(File.Exists(Path.Combine(external.Folder,"Tên mới trong Windows S1.mp4")),"External rename syncs MP4");
+    var compactA=Make("40. Cùng tên S1","测试甲第一季","9902");
+    var compactB=Make("41. Cùng tên S1","测试乙第一季","9903");
+    var compactC=Make("41. Tên khác S2","测试丙第二季","9904");
+    var compactD=Make("42. Cùng tên S1","测试丁第一季","9905");
+    Film[] batch=[compactA,compactB,compactC,compactD];
+    Assert(FilmNaming.Related(compactB,batch).Any(x=>x.Key==compactC.Key),"Same leading queue number joins display group");
+    var partial=FilmNaming.CompactPlan(batch,new[]{(compactB,"X - Cùng tên S1")},Array.Empty<int>());
+    Assert(partial.Length==1,"Do not release a number held by another season");
+    var compactPlan=FilmNaming.CompactPlan(batch,new[]{(compactA,"X - Cùng tên S1")},Array.Empty<int>());
+    Assert(compactPlan.Single(x=>x.Film.Key==compactB.Key).Name=="40. Cùng tên S1"&&compactPlan.Single(x=>x.Film.Key==compactC.Key).Name=="40. Tên khác S2"&&compactPlan.Single(x=>x.Film.Key==compactD.Key).Name=="41. Cùng tên S1","Shift all later numbers together");
+    FilmNaming.Move(compactPlan);
+    Assert(File.Exists(Path.Combine(queueRoot,"40. Cùng tên S1","Cùng tên S1.mp4"))&&Directory.Exists(Path.Combine(queueRoot,"41. Cùng tên S1"))&&Directory.Exists(Path.Combine(queueRoot,"X - Cùng tên S1")),"Staged rename avoids overlapping directory targets");
     Console.WriteLine($"All {checks} checks passed.");
 } finally { Directory.Delete(temp,true); }

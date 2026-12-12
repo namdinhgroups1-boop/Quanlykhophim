@@ -2,7 +2,7 @@ using System.IO;
 using System.Text.RegularExpressions;
 namespace KhoPhimManager;
 
-public sealed record NamePreference(string? ManualTitle=null,string? QueueTitle=null,string? UnqueuedTitle=null);
+public sealed record NamePreference(string? ManualTitle=null,string? QueueTitle=null,string? UnqueuedTitle=null,string? LastFolderName=null,bool ManualFolder=false);
 public static class FilmNaming
 {
     public static (int? Number,string Body) Numbered(string name)
@@ -41,8 +41,8 @@ public static class FilmNaming
     public static string BaseTitle(Film f,Settings s,bool queue=true)
     {
         s.Names.TryGetValue(f.Key,out var pref);
-        if(queue&&!string.IsNullOrWhiteSpace(pref?.QueueTitle))return pref.QueueTitle;
         if(!string.IsNullOrWhiteSpace(pref?.ManualTitle))return pref.ManualTitle;
+        if(queue&&!string.IsNullOrWhiteSpace(pref?.QueueTitle))return pref.QueueTitle;
         var title=Translated(f);
         if(!string.IsNullOrWhiteSpace(title)){
             var parsed=Split(title,Season(f).HasValue);return parsed.Base;
@@ -54,8 +54,39 @@ public static class FilmNaming
     public static string Format(int? number,string title,int? season)=>SafeName((number.HasValue?$"{number}. ":"")+title+(season.HasValue?$" S{season}":""));
     public static string Desired(Film f,Settings s){
         var skipped=s.Status(f.Key)==2;
+        if(s.Names.TryGetValue(f.Key,out var pref)&&pref.ManualFolder&&pref.LastFolderName==f.Name&&skipped==IsSkippedName(f.Name))return f.Name;
         if(!HasTitle(f,s)&&!skipped&&!IsSkippedName(f.Name))return f.Name;
         return StatusName(skipped,Numbered(f.Name).Number,BaseTitle(f,s,!skipped),Season(f));
+    }
+    // LastFolderName is the committed on-disk name, not the API translation.
+    public static bool ObserveName(Film f,Settings s){
+        s.Names.TryGetValue(f.Key,out var pref);
+        if(pref?.LastFolderName==f.Name)return false;
+        bool external=pref?.LastFolderName!=null;
+        // Migrate existing user overrides conservatively if the actual folder disagrees.
+        if(!external&&pref!=null&&(!string.IsNullOrWhiteSpace(pref.ManualTitle)||!string.IsNullOrWhiteSpace(pref.QueueTitle)))external=Desired(f,s)!=f.Name;
+        if(external){
+            if(pref?.LastFolderName is string old&&Numbered(old).Number is int n&&Numbered(f.Name).Number!=n)s.ReleasedNumbers.Add(n);
+            s.Names[f.Key]=new NamePreference(Split(f.Name,Season(f).HasValue).Base,null,null,f.Name,true);
+        }else s.Names[f.Key]=(pref??new()) with{LastFolderName=f.Name};
+        return true;
+    }
+    public static void RememberName(Film f,string name,Settings s,NamePreference? pref=null){
+        if(pref==null)s.Names.TryGetValue(f.Key,out pref);
+        s.Names[f.Key]=(pref??new()) with{LastFolderName=name};
+    }
+    // Close released gaps without resetting numbering before the first released number.
+    // A number still held by another season is never released.
+    public static (Film Film,string Name)[] CompactPlan(IEnumerable<Film> all,IEnumerable<(Film Film,string Name)> primary,IEnumerable<int> released){
+        var changes=primary.ToDictionary(x=>x.Film.Folder,x=>x,StringComparer.OrdinalIgnoreCase);
+        var effective=all.Select(f=>changes.TryGetValue(f.Folder,out var x)?x:(Film:f,Name:f.Name)).ToArray();
+        var used=effective.Select(x=>Numbered(x.Name).Number).OfType<int>().Distinct().OrderBy(x=>x).ToArray();
+        var freed=released.Concat(changes.Values.Select(x=>Numbered(x.Film.Name).Number).OfType<int>()).Where(n=>n>0&&!used.Contains(n)).DefaultIfEmpty(0).Min();
+        if(freed==0)return changes.Values.ToArray();
+        var map=new Dictionary<int,int>();int next=freed;
+        foreach(int n in used.Where(n=>n>freed))map[n]=next++;
+        foreach(var x in effective){var parsed=Numbered(x.Name);if(parsed.Number is int n&&map.TryGetValue(n,out var target)&&target!=n)changes[x.Film.Folder]=(x.Film,SafeName($"{target}. {parsed.Body}"));}
+        return changes.Values.ToArray();
     }
     public static bool IsSkippedName(string name)=>Regex.IsMatch(name.Trim(),@"^X\s*-\s*",RegexOptions.IgnoreCase);
     public static string StatusName(bool skipped,int? number,string title,int? season)=>SafeName((skipped?"X - ":"")+Format(skipped?null:number,title,season));
@@ -65,10 +96,10 @@ public static class FilmNaming
         int[] parent=Enumerable.Range(0,all.Length).ToArray();
         int Find(int i){while(parent[i]!=i){parent[i]=parent[parent[i]];i=parent[i];}return i;}
         void Union(int a,int b){a=Find(a);b=Find(b);if(a!=b)parent[b]=a;}
-        var ids=new Dictionary<string,int>(StringComparer.Ordinal);var bases=new Dictionary<string,List<int>>(StringComparer.OrdinalIgnoreCase);
+        var numbers=new Dictionary<int,int>();var ids=new Dictionary<string,int>(StringComparer.Ordinal);var bases=new Dictionary<string,List<int>>(StringComparer.OrdinalIgnoreCase);
         var season=all.Select(Season).ToArray();
         for(int i=0;i<all.Length;i++){
-            var f=all[i];if(f.Id.Length>0){if(ids.TryGetValue(f.Id,out int prev))Union(i,prev);else ids[f.Id]=i;}
+            var f=all[i];if(Numbered(f.Name).Number is int n){if(numbers.TryGetValue(n,out int previous))Union(i,previous);else numbers[n]=i;}if(f.Id.Length>0){if(ids.TryGetValue(f.Id,out int prev))Union(i,prev);else ids[f.Id]=i;}
             var key=Split(string.IsNullOrWhiteSpace(f.OriginalTitle)?f.Name:f.OriginalTitle,season[i].HasValue).Base;
             if(key.Length>0){if(!bases.TryGetValue(key,out var members))bases[key]=members=new();members.Add(i);}
         }
@@ -97,8 +128,7 @@ public static class FilmNaming
         if(nums.Length>1)throw new IOException("Các phần đang có nhiều số thứ tự khác nhau. Hãy thống nhất số trước khi xếp hàng.");
         if(nums.Length==1){if(all.Any(f=>!group.Any(g=>g.Folder.Equals(f.Folder,StringComparison.OrdinalIgnoreCase))&&Numbered(f.Name).Number==nums[0]))throw new IOException("Số thứ tự đã được dùng bởi bộ phim khác; hãy kiểm tra lại kho.");return nums[0];}
         var used=all.Select(f=>Numbered(f.Name).Number??0).ToHashSet();
-        var free=(released??Enumerable.Empty<int>()).Where(n=>n>0&&!used.Contains(n)).DefaultIfEmpty(0).Min();
-        return free>0?free:checked(used.DefaultIfEmpty().Max()+1);
+        return checked(used.DefaultIfEmpty().Max()+1);
     }
     // Preflight all destinations; rename videos first, then directories. Roll back in reverse order on failure.
     public static bool NeedsVideoRename(Film f,string name)=>VideoPlan(f,name,f.Mp4Paths).Count>0;
@@ -139,10 +169,23 @@ public static class FilmNaming
             if(!string.Equals(old,next,StringComparison.Ordinal))moves.Add((old,next,true));
         }
         var destinations=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach(var m in moves){if(!destinations.Add(m.New)||(!string.Equals(m.Old,m.New,StringComparison.OrdinalIgnoreCase)&&(Directory.Exists(m.New)||File.Exists(m.New))))throw new IOException("Đã tồn tại thư mục/tệp: "+m.New);
+        var movingDirectories=moves.Where(m=>m.Directory).Select(m=>m.Old).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach(var m in moves){if(!destinations.Add(m.New)||(!string.Equals(m.Old,m.New,StringComparison.OrdinalIgnoreCase)&&(Directory.Exists(m.New)||File.Exists(m.New))&&!(m.Directory&&movingDirectories.Contains(m.New)&&Directory.Exists(m.New))))throw new IOException("Đã tồn tại thư mục/tệp: "+m.New);
             if(!m.Directory){using var check=new FileStream(m.Old,FileMode.Open,FileAccess.Read,FileShare.None);}}
         var completed=new List<(string Old,string New,bool Directory)>();
-        try{foreach(var move in moves){Rename(move.Old,move.New,move.Directory);completed.Add(move);}}
+        void Execute(string old,string next,bool dir){Rename(old,next,dir);completed.Add((old,next,dir));}
+        try{
+            foreach(var m in moves.Where(m=>!m.Directory))Execute(m.Old,m.New,false);
+            var staged=new List<(string Temp,string Target)>();
+            // Stage only when another planned directory occupies a destination.
+            // Otherwise normal renames keep the original fast path.
+            bool overlap=moves.Any(m=>m.Directory&&!m.Old.Equals(m.New,StringComparison.OrdinalIgnoreCase)&&movingDirectories.Contains(m.New));
+            foreach(var m in moves.Where(m=>m.Directory)){
+                if(!overlap){Execute(m.Old,m.New,true);continue;}
+                var temp=Path.Combine(Path.GetDirectoryName(m.Old)!,".kpm-rename-"+Guid.NewGuid().ToString("N"));Execute(m.Old,temp,true);staged.Add((temp,m.New));
+            }
+            foreach(var m in staged)Execute(m.Temp,m.Target,true);
+        }
         catch(Exception ex){var errors=new List<string>();foreach(var move in completed.AsEnumerable().Reverse())try{Rename(move.New,move.Old,move.Directory);}catch(Exception rollback){errors.Add(rollback.Message);}throw new IOException(ex.Message+(errors.Count>0?" | Không khôi phục được một số tên: "+string.Join("; ",errors):" | Các thay đổi đã thực hiện được hoàn tác."),ex);}
     }
     static void Rename(string old,string next,bool directory){

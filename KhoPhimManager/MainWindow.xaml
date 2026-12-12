@@ -4,7 +4,7 @@
     <ControlTemplate x:Key="PlainMenuItem" TargetType="MenuItem"><Border x:Name="MenuSurface" Background="Transparent" Padding="12,7"><ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/></Border><ControlTemplate.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="MenuSurface" Property="Background" Value="{DynamicResource Bg}"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger></ControlTemplate.Triggers></ControlTemplate>
 
     <DataTemplate x:Key="FilmCard" DataType="{x:Type local:Film}">
-      <StackPanel Width="{Binding DataContext.CardWidth,RelativeSource={RelativeSource AncestorType=Window}}" Margin="{Binding DataContext.CardMargin,RelativeSource={RelativeSource AncestorType=Window}}">
+      <Border x:Name="GroupSpace"><StackPanel Width="{Binding DataContext.CardWidth,RelativeSource={RelativeSource AncestorType=Window}}" Margin="{Binding DataContext.CardMargin,RelativeSource={RelativeSource AncestorType=Window}}">
         <Grid x:Name="PosterArea" MouseRightButtonUp="PosterMenu" MouseLeftButtonUp="ShowDetails" Cursor="Hand" Height="{Binding DataContext.CoverHeight,RelativeSource={RelativeSource AncestorType=Window}}" Background="Transparent">
           <Border CornerRadius="{Binding DataContext.PosterRadius,RelativeSource={RelativeSource AncestorType=Window}}" Background="#39322C" ClipToBounds="True">
             <Grid>
@@ -25,10 +25,11 @@
           </Grid>
           <Grid.Clip><MultiBinding Converter="{x:Static local:RoundedClip.Instance}"><Binding RelativeSource="{RelativeSource Self}" Path="ActualWidth"/><Binding RelativeSource="{RelativeSource Self}" Path="ActualHeight"/><Binding Path="DataContext.LookRadius" RelativeSource="{RelativeSource AncestorType=Window}"/></MultiBinding></Grid.Clip>
         </Grid>
-        <DockPanel Margin="0,9,0,0"><Button DockPanel.Dock="Right" Content="✎" ToolTip="Sửa tên phim" Click="EditName" Padding="3,2" VerticalAlignment="Top" Margin="3,0,0,0"/><TextBlock Text="{Binding DisplayName}" FontSize="{Binding DataContext.TitleSize,RelativeSource={RelativeSource AncestorType=Window}}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Height="{Binding DataContext.TitleHeight,RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="{Binding DisplayName}" MouseLeftButtonUp="ShowDetails" Cursor="Hand"/></DockPanel>
+        <DockPanel Margin="0,9,0,0"><Button DockPanel.Dock="Right" Content="✎" ToolTip="Sửa tên phim" Click="EditName" Padding="3,2" VerticalAlignment="Top" Margin="3,0,0,0"/><TextBlock Text="{Binding DisplayName}" FontSize="{Binding DataContext.TitleSize,RelativeSource={RelativeSource AncestorType=Window}}" FontWeight="Normal" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Height="{Binding DataContext.TitleHeight,RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="{Binding DisplayName}" MouseLeftButtonUp="ShowDetails" Cursor="Hand"/></DockPanel>
         <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding CountLabel}" Visibility="{Binding DataContext.CountVisibility,RelativeSource={RelativeSource AncestorType=Window}}" Foreground="{StaticResource Muted}" FontSize="{Binding DataContext.InfoSize,RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,0,7,0"/><TextBlock Text="{Binding SizeLabel}" Visibility="{Binding DataContext.SizeVisibility,RelativeSource={RelativeSource AncestorType=Window}}" Foreground="{StaticResource Muted}" FontSize="{Binding DataContext.InfoSize,RelativeSource={RelativeSource AncestorType=Window}}"/></StackPanel>
-      </StackPanel>
+      </StackPanel></Border>
       <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding GroupGap}" Value="True"><Setter TargetName="GroupSpace" Property="Margin" Value="{Binding DataContext.GroupGapMargin,RelativeSource={RelativeSource AncestorType=Window}}"/></DataTrigger>
         <Trigger SourceName="PosterArea" Property="IsMouseOver" Value="True"><Setter TargetName="Actions" Property="Visibility" Value="Visible"/></Trigger>
         <Trigger SourceName="PosterArea" Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Actions" Property="Visibility" Value="Visible"/></Trigger>
       </DataTemplate.Triggers>
@@ -48,8 +49,8 @@
         </Grid>
       </Border>
     </DataTemplate>
-    <DataTemplate x:Key="FilmGridRow"><ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False" PreviewMouseWheel="RowMouseWheel"><ItemsControl ItemsSource="{Binding}" ItemTemplate="{StaticResource FilmCard}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel></ItemsControl></ScrollViewer></DataTemplate>
-    <DataTemplate x:Key="FilmListGroup"><ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" PreviewMouseWheel="RowMouseWheel"><ItemsControl ItemsSource="{Binding}" ItemTemplate="{StaticResource FilmRow}" Margin="0,0,0,10"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemContainerStyle><Style TargetType="ContentPresenter"><Setter Property="Width" Value="470"/><Setter Property="Margin" Value="0,0,8,0"/></Style></ItemsControl.ItemContainerStyle></ItemsControl></ScrollViewer></DataTemplate>
+    <DataTemplate x:Key="FilmGridRow"><ItemsControl ItemsSource="{Binding}" ItemTemplate="{StaticResource FilmCard}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel></ItemsControl></DataTemplate>
+    <DataTemplate x:Key="FilmListGroup"><ItemsControl ItemsSource="{Binding}" ItemTemplate="{StaticResource FilmRow}"/></DataTemplate>
   </Window.Resources>
   <Grid Margin="12">
     <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="230"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -57,16 +58,16 @@
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <StackPanel>
         <TextBlock Text="KHO PHIM" FontWeight="Bold" FontSize="22" Foreground="{DynamicResource Accent}" Margin="12,10,0,4"/>
-        <TextBlock Text="MANAGER  /  V2.1" Foreground="{StaticResource Muted}" FontSize="11" Margin="12,0,0,24"/>
-        <Button x:Name="UndoneTab" Click="ShowUndone" Margin="0,0,0,8" HorizontalContentAlignment="Left"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="◷  Phim chưa thực hiện" FontSize="13"/><TextBlock x:Name="UndoneCount" Grid.Column="1" Text="0" Foreground="{DynamicResource Accent}"/></Grid></Button>
-        <Button x:Name="DoneTab" Click="ShowDone" Margin="0,0,0,8"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="✓  Phim đã thực hiện" FontSize="13"/><TextBlock x:Name="DoneCount" Grid.Column="1" Text="0" Foreground="#9BE1AD"/></Grid></Button>
-        <Button x:Name="SkippedTab" Click="ShowSkipped" Margin="0,0,0,8"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="⊘  Phim không thực hiện" FontSize="13"/><TextBlock x:Name="SkippedCount" Grid.Column="1" Text="0" Foreground="#E78787"/></Grid></Button>
+        <TextBlock Text="MANAGER  /  V2.2" Foreground="{StaticResource Muted}" FontSize="11" Margin="12,0,0,24"/>
+        <Button x:Name="UndoneTab" Click="ShowUndone" Margin="0,0,0,8" HorizontalContentAlignment="Left"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="◷  Phim chưa thực hiện" FontSize="{Binding DataContext.TitleSize,RelativeSource={RelativeSource AncestorType=Window}}" FontWeight="Normal"/><TextBlock x:Name="UndoneCount" Grid.Column="1" Text="0" Foreground="{DynamicResource Accent}"/></Grid></Button>
+        <Button x:Name="DoneTab" Click="ShowDone" Margin="0,0,0,8"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="✓  Phim đã thực hiện" FontSize="{Binding DataContext.TitleSize,RelativeSource={RelativeSource AncestorType=Window}}" FontWeight="Normal"/><TextBlock x:Name="DoneCount" Grid.Column="1" Text="0" Foreground="#9BE1AD"/></Grid></Button>
+        <Button x:Name="SkippedTab" Click="ShowSkipped" Margin="0,0,0,8"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="⊘  Phim không thực hiện" FontSize="{Binding DataContext.TitleSize,RelativeSource={RelativeSource AncestorType=Window}}" FontWeight="Normal"/><TextBlock x:Name="SkippedCount" Grid.Column="1" Text="0" Foreground="#E78787"/></Grid></Button>
       </StackPanel>
       <StackPanel Grid.Row="2" Margin="8,0,8,8">
         <TextBlock x:Name="DiskText" Text="Dung lượng ổ đĩa" Foreground="{StaticResource Muted}" FontSize="13"/>
         <ProgressBar x:Name="DiskBar" Height="5" Margin="0,8" Maximum="100" Foreground="{DynamicResource Accent}" Background="#4A423A"/>
         <TextBlock x:Name="TotalsText" Text="0 phim" TextWrapping="Wrap" FontSize="13" Margin="0,4,0,18"/>
-        <Button x:Name="SettingsTab" Content="⚙  Cài đặt" Click="OpenSettings"/>
+        <Button x:Name="SettingsTab" FontSize="{Binding TitleSize}" FontWeight="Normal" Content="⚙  Cài đặt" Click="OpenSettings"/>
       </StackPanel>
     </Grid>
     <Border Grid.Column="1" Background="{DynamicResource Panel}" CornerRadius="14" Padding="20,14,20,10">

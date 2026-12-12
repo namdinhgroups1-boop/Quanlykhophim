@@ -1,3 +1,16 @@
+# Kho Phim Manager V2.2 — cập nhật
+
+- Dồn số sau khi bỏ xếp hàng/chuyển sang Không thực hiện. Các mùa còn giữ số thì chưa giải phóng. Không đổi tên MP4 chỉ vì thay đổi số.
+- Nhóm phim theo số đầu tên; bố cục lưới nhiều nhóm trên một hàng, khoảng cách giữa nhóm bằng 3 lần khoảng cách poster; giữ danh sách khi zoom nhỏ nhất.
+- Cỡ chữ tên phim và tab đồng nhất, mặc định 13 DIP, chữ thường. Thanh cuộn mặc định 4 DIP, có thể tùy chỉnh.
+- Mô tả hiển thị tối đa 4 dòng theo chiều rộng, có Xem thêm/Thu gọn, sao chép đầy đủ.
+- Ghi nhớ tên thư mục đã đồng bộ theo ID ổ đĩa (Windows) hoặc ID phim. Đổi tên từ Explorer hoặc trong ứng dụng không bị cache ghi đè. Tự động dịch tiếp tục lưu kết quả riêng.
+- Giữ cache, xử lý ảnh bất đồng bộ, virtualized/recycled rows, các chức năng V2.1. Sắp xếp phim chưa đánh số theo ngày tạo thư mục như V2.1.
+- Giữ số trước vị trí được giải phóng; không tự đặt lại toàn bộ kho từ 1. Các số trống từng giải phóng được lưu từ V2.1 sẽ được dồn ở lần quét thành công đầu tiên. Nếu đã chỉnh tên khi chưa cài V2.2 và không có lịch sử, không thể luôn phân biệt với tên chưa dịch; hãy sửa lại một lần nếu cần.
+- Nên sao lưu kho phim và `%LOCALAPPDATA%\KhoPhimManager` trước khi nâng cấp. Kiểm tra build/test trên GitHub Actions trước khi dùng kho thật.
+
+## Hướng dẫn và thông tin các bản trước
+
 # Kho Phim Manager v2.1 — mã nguồn
 
 ## V2.1 — 10 yêu cầu
@@ -16,17 +29,17 @@
 2. Mở repo → Code (Mã) → Add file (Thêm tệp) → Upload files (Tải tệp lên). Kéo **nội dung bên trong** thư mục mã nguồn (thư mục `KhoPhimManager`, `Tests`, tệp `README.md`) vào, không kéo cả thư mục bọc ngoài. Commit changes (Cam kết thay đổi). Gitignore là tùy chọn.
 3. Nếu `.github` bị báo ẩn, bỏ qua khi tải. Trên repo chọn Add file → Create new file (Tạo tệp mới). Nhập tên `.github/workflows/build.yml`. Mở tệp `build.yml` trong `.github/workflows` ở máy bằng Notepad (hoặc dùng bản workflow tải riêng), sao chép toàn bộ rồi dán vào GitHub. Commit changes. Cần đặt đúng ở thư mục gốc repo, không đặt trong `KhoPhimManager/`.
 4. Vào tab Actions (Hành động) → Build Kho Phim Manager Windows. Workflow tự chạy khi push lên main/master. Hoặc bấm Run workflow → chọn main → Run workflow. Nếu repo mới bị tắt Actions, bật trong Settings → Actions → General theo quyền repo.
-5. Mở lượt chạy. Bước test phải thành công trước khi build. Khi toàn bộ lượt chạy xanh, kéo xuống Artifacts (Tệp tạo tác) → `KhoPhimManager-v2.1-Windows-x64`.
-6. Giải nén ZIP tải về. GitHub có thể bọc thêm một ZIP bên ngoài: giải nén tiếp `KhoPhimManager-v2.1-win-x64.zip`. Chạy `KhoPhimManager.exe` trong thư mục đã giải nén. **Không tách riêng EXE khỏi các DLL cùng thư mục.** Không cần cài .NET hay Python vì gói tự chứa runtime. Đây là bản portable, không phải Setup.exe. Bản chưa ký số; kiểm tra nguồn và không tắt bảo mật Windows.
+5. Mở lượt chạy. Bước test phải thành công trước khi build. Khi toàn bộ lượt chạy xanh, kéo xuống Artifacts (Tệp tạo tác) → `KhoPhimManager-v2.2-Windows-x64`.
+6. Giải nén ZIP tải về. GitHub có thể bọc thêm một ZIP bên ngoài: giải nén tiếp `KhoPhimManager-v2.2-win-x64.zip`. Chạy `KhoPhimManager.exe` trong thư mục đã giải nén. **Không tách riêng EXE khỏi các DLL cùng thư mục.** Không cần cài .NET hay Python vì gói tự chứa runtime. Đây là bản portable, không phải Setup.exe. Bản chưa ký số; kiểm tra nguồn và không tắt bảo mật Windows.
 
 Nếu build lỗi, mở bước màu đỏ, sao chép phần log lỗi đầu tiên (có tên tệp và số dòng) để sửa chính xác. Không tự thay phiên bản SDK hoặc thư viện hàng loạt.
 
 ## Nâng cấp từ V2.0 đang chạy ổn
 
 1. Thoát phiên bản đang mở. Mở Win+R, nhập `%LOCALAPPDATA%\KhoPhimManager`, sao lưu toàn bộ thư mục này ra nơi khác (đặc biệt settings.json và settings.json.bak). Không xóa dữ liệu kho phim.
-2. Trong repo `Quanlykhophim` hiện tại, tải đè toàn bộ nội dung thư mục `KhoPhimManager`, `Tests`, `README.md`, `KIEM-TRA.txt` từ ZIP v2.1, đúng cấp thư mục. Các file C# mới và thư mục `Assets` phải có đầy đủ. Giữ nguyên `.gitignore` cũ hoặc bỏ qua nếu không có.
-3. Mở `.github/workflows/build.yml` đang có trên repo, nhấn Edit, dán nội dung file workflow v2.1 trong ZIP (hoặc bản tải riêng), commit. Nếu workflow chưa tồn tại thì tạo theo bước 3 ở trên.
-4. Chạy Actions trên commit mới nhất (không Re-run jobs của commit cũ). Khi thành công tải artifact v2.1; giải nén vào thư mục MỚI, không ghi đè bản đang chạy. Chạy v2.1. Ứng dụng dùng cùng LocalAppData và cùng định danh phim như V2.0. Không chạy hai bản đồng thời. Nếu muốn quay về bản cũ, đóng v2.1 rồi phục hồi bản sao lưu cài đặt nếu cần.
+2. Trong repo `Quanlykhophim` hiện tại, tải đè toàn bộ nội dung thư mục `KhoPhimManager`, `Tests`, `README.md`, `KIEM-TRA.txt` từ ZIP v2.2, đúng cấp thư mục. Các file C# mới và thư mục `Assets` phải có đầy đủ. Giữ nguyên `.gitignore` cũ hoặc bỏ qua nếu không có.
+3. Mở `.github/workflows/build.yml` đang có trên repo, nhấn Edit, dán nội dung file workflow v2.2 trong ZIP (hoặc bản tải riêng), commit. Nếu workflow chưa tồn tại thì tạo theo bước 3 ở trên.
+4. Chạy Actions trên commit mới nhất (không Re-run jobs của commit cũ). Khi thành công tải artifact v2.2; giải nén vào thư mục MỚI, không ghi đè bản đang chạy. Chạy v2.2. Ứng dụng dùng cùng LocalAppData và cùng định danh phim như V2.0. Không chạy hai bản đồng thời. Nếu muốn quay về bản cũ, đóng v2.2 rồi phục hồi bản sao lưu cài đặt nếu cần.
 
 ## Tính năng v1.1.1 (yêu cầu 1–13)
 
