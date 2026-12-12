@@ -92,7 +92,7 @@ try {
     var skip=Library.Read(Path.Combine(queueRoot,skipName),CancellationToken.None);
     Assert(File.Exists(Path.Combine(skip.Folder,"Ngũ linh căn tu tiên S1.mp4")),"MP4 remains unnumbered on skip");
     upgraded.SetStatus(skip.Key,2);upgraded.ReleasedNumbers.Add(15);upgraded.Save(legacy);
-    Assert(Settings.Load(legacy).ReleasedNumbers.Contains(15),"Persist released number");
+    Assert(Settings.Load(legacy).ReleasedNumbers.Count==0,"Ignore legacy pending compaction on migration");
     Assert(FilmNaming.Desired(skip,upgraded).StartsWith("X - "),"Retain skip marker during normalization");
     var multi=Make("26. Nhiều tập","多集","905");File.WriteAllText(Path.Combine(multi.Folder,"02.mp4"),"episode2");
     multi=Library.Read(multi.Folder,CancellationToken.None);FilmNaming.Move(new[]{(multi,"26. Nhiều tập mới")});
@@ -119,12 +119,11 @@ try {
     var compactD=Make("42. Cùng tên S1","测试丁第一季","9905");
     Film[] batch=[compactA,compactB,compactC,compactD];
     Assert(FilmNaming.Related(compactB,batch).Any(x=>x.Key==compactC.Key),"Same leading queue number joins display group");
-    var partial=FilmNaming.CompactPlan(batch,new[]{(compactB,"X - Cùng tên S1")},Array.Empty<int>());
-    Assert(partial.Length==1,"Do not release a number held by another season");
-    var compactPlan=FilmNaming.CompactPlan(batch,new[]{(compactA,"X - Cùng tên S1")},Array.Empty<int>());
-    Assert(compactPlan.Single(x=>x.Film.Key==compactB.Key).Name=="40. Cùng tên S1"&&compactPlan.Single(x=>x.Film.Key==compactC.Key).Name=="40. Tên khác S2"&&compactPlan.Single(x=>x.Film.Key==compactD.Key).Name=="41. Cùng tên S1","Shift all later numbers together");
-    FilmNaming.Move(compactPlan);
-    Assert(File.Exists(Path.Combine(queueRoot,"40. Cùng tên S1","Cùng tên S1.mp4"))&&Directory.Exists(Path.Combine(queueRoot,"41. Cùng tên S1"))&&Directory.Exists(Path.Combine(queueRoot,"X - Cùng tên S1")),"Staged rename avoids overlapping directory targets");
+    FilmNaming.Move(new[]{(compactA,FilmNaming.PrefixName(compactA.Name,null,true))},skipUnchangedVideoTitles:true);
+    Assert(Directory.Exists(compactB.Folder)&&Directory.Exists(compactC.Folder)&&Directory.Exists(compactD.Folder),"Skipping never shifts any other number");
+    Assert(File.Exists(Path.Combine(queueRoot,"X - Cùng tên S1","01.mp4")),"Skip only changes prefix, not MP4");
+    var held=FilmNaming.FirstFree(new[]{compactB,compactC,compactD});
+    Assert(held==1,"First free computed from actual occupied numbers");
     // V2.3: late seasons must remain unnumbered until explicitly selected; requeue existing seasons into gaps.
     var q1=Make("1. Kiểm thử A S1","测试新甲第一季","2301");
     var q2=Make("2. Kiểm thử B S1","测试新乙第一季","2302");
@@ -142,12 +141,17 @@ try {
     var joinParts=FilmNaming.QueueMembers(qNew,qAll,qs,false);
     Assert(joinParts.Length==3&&FilmNaming.QueueNumber(joinParts,qAll,selected:qNew)==7,"Explicitly queue new season using existing number rather than gap");
     Assert(qNew.SeasonLabel=="S3"&&other.SeasonLabel=="","Season badge independent of queue number and episode count");
-    var qp=existingParts.Select(x=>(Film:x,Name:FilmNaming.Format(3,"Kiểm thử D",FilmNaming.Season(x)))).ToArray();
-    var qc=FilmNaming.CompactPlan(qAll,qp,Array.Empty<int>(),4);
-    Assert(qc.Single(x=>x.Film.Key==q5.Key).Name=="4. Kiểm thử C S1"&&qc.Single(x=>x.Film.Key==q8.Key).Name=="5. Kiểm thử E S1"&&!qc.Any(x=>x.Film.Key==qNew.Key),"Requeue fills gap, closes remaining gaps, keeps new season unnumbered");
-    FilmNaming.Move(qc);
+    var qp=FilmNaming.QueuePlan(q7,qAll,qs,false);
+    Assert(qp.Length==2&&qp.All(x=>FilmNaming.Numbered(x.Name).Number==3)&&!qp.Any(x=>x.Film.Key==qNew.Key),"Requeue only selected numbered group, leaves new season and gaps alone");
+    FilmNaming.Move(qp,skipUnchangedVideoTitles:true);
     var qMoved=Library.Read(Path.Combine(queueRoot,"3. Kiểm thử D S1"),CancellationToken.None);
-    Assert(File.Exists(Path.Combine(qMoved.Folder,"Kiểm thử D S1.mp4"))&&Directory.Exists(qNew.Folder),"Requeue transaction updates folders and leaves new season alone");
+    Assert(File.Exists(Path.Combine(qMoved.Folder,"01.mp4"))&&Directory.Exists(qNew.Folder)&&Directory.Exists(q5.Folder)&&Directory.Exists(q8.Folder),"Requeue changes only folder prefix; other movies and MP4 untouched");
+    var afterMove=qAll.Select(x=>qp.Any(p=>p.Film.Key==x.Key)?x with{Name=qp.Single(p=>p.Film.Key==x.Key).Name}:x).ToArray();
+    Assert(FilmNaming.FirstFree(afterMove)==4,"Next queue uses smallest remaining gap");
+    var join=FilmNaming.QueuePlan(qNew,qAll,qs,false);
+    Assert(join.Length==1&&join[0].Name=="7. Kiểm thử D S3","New season joins existing number without changing title or other folders");
+    var unq=FilmNaming.QueuePlan(q7,qAll,qs,true);
+    Assert(unq.Length==2&&unq.All(x=>!FilmNaming.Numbered(x.Name).Number.HasValue),"Unqueue only selected numbered parts");
     var seq=new[]{q1,q2,q5 with{Name="3. Kiểm thử C S1"}};
     Assert(FilmNaming.QueueNumber([q2],seq,selected:q2)==2,"Keep number when no gap exists");
     var skipCurrent=FilmNaming.StatusName(true,null,"Kiểm thử D",1);
@@ -180,6 +184,18 @@ try {
     var prefixOnly=Make("61. Chỉ đổi số S1","数字测试第一季","23107");
     FilmNaming.Move(new[]{(prefixOnly,"62. Chỉ đổi số S1")},skipUnchangedVideoTitles:true);
     Assert(File.Exists(Path.Combine(queueRoot,"62. Chỉ đổi số S1","01.mp4")),"Queue-only transaction leaves video file untouched");
+    // V2.3.2: new translation of one title leaves existing description cache intact.
+    var originalForCache="测试重译"+Guid.NewGuid().ToString("N");
+    FilmOnline.SaveTranslation(originalForCache,"原简介",new Translation("Tên cũ","Mô tả đã dịch"));
+    FilmOnline.SaveTitle(originalForCache,"Tên dịch lại");
+    Assert(FilmOnline.CachedTitle(originalForCache,"原简介","")=="Tên dịch lại"&&FilmOnline.CachedTranslation(originalForCache,"原简介")?.Intro=="Mô tả đã dịch","Retranslate title preserves description cache");
+    Assert(FilmNaming.Retitle(ns2,"Tên mới")=="07. Tên mới S2"&&FilmNaming.Retitle(ns4,"Tên mới")=="X - Tên mới S4","Retranslated title keeps queue number, season and skip prefix");
+    var renameTitle=Make("77. Bản dịch cũ S1","新标题第一季","23201");
+    var newTitle=FilmNaming.Retitle(renameTitle,"Bản dịch mới");
+    FilmNaming.Move(new[]{(renameTitle,newTitle)});
+    var renamedTitle=Library.Read(Path.Combine(queueRoot,newTitle),CancellationToken.None);
+    FilmNaming.RememberName(renamedTitle,newTitle,qs,new NamePreference("Bản dịch mới",ManualFolder:true));
+    Assert(File.Exists(Path.Combine(renamedTitle.Folder,"Bản dịch mới S1.mp4"))&&FilmNaming.Desired(renamedTitle,qs)==newTitle,"Explicit title translation commits folder, MP4 and persistent preference");
     // Windows file sharing: wait for an internal reader to finish before entering writer.
     using(var readStarted=new ManualResetEventSlim())using(var releaseRead=new ManualResetEventSlim()){
         var reader=Task.Run(()=>Library.ReadDisk(()=>{readStarted.Set();if(!releaseRead.Wait(5000))throw new TimeoutException();return true;}));

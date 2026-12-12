@@ -77,7 +77,6 @@ public static class FilmNaming
         // Migrate existing user overrides conservatively if the actual folder disagrees.
         if(!external&&pref!=null&&(!string.IsNullOrWhiteSpace(pref.ManualTitle)||!string.IsNullOrWhiteSpace(pref.QueueTitle)))external=Desired(f,s)!=f.Name;
         if(external){
-            if(pref?.LastFolderName is string old&&Numbered(old).Number is int n&&Numbered(f.Name).Number!=n)s.ReleasedNumbers.Add(n);
             s.Names[f.Key]=new NamePreference(Split(f.Name,Season(f).HasValue).Base,null,null,f.Name,true);
         }else {
             // On migration/new observation, protect already named Vietnamese folders even if
@@ -92,19 +91,24 @@ public static class FilmNaming
         if(pref==null)s.Names.TryGetValue(f.Key,out pref);
         s.Names[f.Key]=(pref??new()) with{LastFolderName=name};
     }
-    // Close released gaps without resetting numbering before the first released number.
-    // A number still held by another season is never released.
-    public static (Film Film,string Name)[] CompactPlan(IEnumerable<Film> all,IEnumerable<(Film Film,string Name)> primary,IEnumerable<int> released,int? compactFrom=null){
-        var changes=primary.ToDictionary(x=>x.Film.Folder,x=>x,StringComparer.OrdinalIgnoreCase);
-        var effective=all.Select(f=>changes.TryGetValue(f.Folder,out var x)?x:(Film:f,Name:f.Name)).ToArray();
-        var used=effective.Select(x=>Numbered(x.Name).Number).OfType<int>().Distinct().OrderBy(x=>x).ToArray();
-        var freed=released.Concat(changes.Values.Select(x=>Numbered(x.Film.Name).Number).OfType<int>()).Where(n=>n>0&&!used.Contains(n)).DefaultIfEmpty(0).Min();
-        if(compactFrom is int start&&start>0)freed=freed==0?start:Math.Min(freed,start);
-        if(freed==0)return changes.Values.ToArray();
-        var map=new Dictionary<int,int>();int next=freed;
-        foreach(int n in used.Where(n=>n>=freed))map[n]=next++;
-        foreach(var x in effective){var parsed=Numbered(x.Name);if(parsed.Number is int n&&map.TryGetValue(n,out var target)&&target!=n)changes[x.Film.Folder]=(x.Film,SafeName($"{target}. {parsed.Body}"));}
-        return changes.Values.ToArray();
+    // Queue and status changes are prefix-only. Never rename unrelated films to close gaps.
+    public static string PrefixName(string existing,int? number,bool skipped=false){
+        var body=Numbered(existing).Body;
+        var prefix=skipped?"X - ":number.HasValue?$"{number}. ":"";
+        return SafeName(prefix+body);
+    }
+    public static (Film Film,string Name)[] QueuePlan(Film selected,Film[] all,Settings settings,bool remove){
+        var group=QueueMembers(selected,all,settings,remove);if(group.Length==0)return [];
+        var current=Numbered(selected.Name).Number;
+        int? number=remove?null:QueueNumber(group,all,selected:selected);
+        if(!remove&&current.HasValue&&number==current)return [];
+        return group.Where(f=>Numbered(f.Name).Number!=number)
+            .Select(f=>(Film:f,Name:PrefixName(f.Name,number))).ToArray();
+    }
+    public static string Retitle(Film f,string title){
+        var prefix=Regex.Match(f.Name,@"^(?:X\s*-\s*)?(?:\d+\s*[._]\s*)?",RegexOptions.IgnoreCase).Value;
+        var suffix=Regex.Match(Numbered(f.Name).Body,@"[\s:：—–\-]+S\s*\d+\s*$",RegexOptions.IgnoreCase);
+        return SafeName(prefix+title+(suffix.Success?suffix.Value:Season(f) is int n?$" S{n}":""));
     }
     public static bool IsSkippedName(string name)=>Regex.IsMatch(name.Trim(),@"^X\s*-\s*",RegexOptions.IgnoreCase);
     public static string StatusName(bool skipped,int? number,string title,int? season)=>SafeName((skipped?"X - ":"")+Format(skipped?null:number,title,season));

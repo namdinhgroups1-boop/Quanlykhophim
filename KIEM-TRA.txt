@@ -1,7 +1,9 @@
-V2.3.1 — kiểm tra trước phát hành
-- Nền tảng: ZIP mã nguồn V2.3 được gửi trong cuộc trò chuyện; sửa trực tiếp các file hiện có.
-- Thay đổi: chờ quét kết thúc, khóa đọc/ghi, thử lại lỗi chia sẻ tệp, chuyển trạng thái không đổi tên không cần quét, dồn số hoãn khi thư mục khác bị khóa, bảo vệ tên thật, bỏ sửa tên tay, Đồng bộ name, căn sao.
-- Bổ sung test tên chuẩn giữ số/S/X, MP4, tên local, thay số không đụng MP4, khóa đọc/ghi, retry và hoàn tác khi file bị khóa Windows.
-- Kiểm tra tĩnh XML/XAML, handler sự kiện, workflow và ZIP. Chưa chạy test .NET, chưa biên dịch EXE, chưa chạy WPF Windows (không có SDK, mạng tải SDK không khả dụng).
-- GitHub Actions chạy Tests trước publish. Nếu build xanh vẫn cần test giao diện và lỗi khóa trên máy thực tế; không bảo đảm khắc phục khóa/quyền do phần mềm ngoài hoặc hệ điều hành.
-- Thử trên bản sao kho và sao lưu LocalAppData trước khi chạy kho thật.
+V2.3.2 — kiểm tra trước phát hành
+- Nền: ZIP V2.3.1 thực tế. Sửa mã nguồn tại chỗ.
+- Bỏ toàn bộ gọi dồn số/ConfirmPlan, không khóa cả LibraryPanel, template ListBox dùng nền theme.
+- Đổi tên prefix không đụng MP4; cập nhật trực tiếp bản ghi/cache; không quét lại toàn kho vô điều kiện.
+- Thêm dịch lại tên riêng một phần, giữ mô tả cache; đồng bộ folder/MP4 sau API thành công.
+- Test mới: giữ lỗ số, xếp lại, phần mới, trạng thái cũ, dịch title-only, bảo toàn cache mô tả.
+- Chưa chạy bộ test .NET hoặc biên dịch/kiểm thử WPF Windows tại môi trường này. Workflow sẽ chạy test trước publish.
+- Thử trên kho sao chép, sao lưu settings và cache trước khi sử dụng.
+- Kiểm tra tĩnh đã chạy: XML/XAML/csproj phân tích thành công; các handler XAML có khai báo; cân bằng ngoặc C# (kiểm tra từ vựng, không phải biên dịch); YAML và các lệnh cũ đã loại bỏ được kiểm tra.
