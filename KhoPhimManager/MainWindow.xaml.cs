@@ -23,6 +23,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     CancellationTokenSource? scanCancel;
     bool ready,closing,scanning,pending,full;
     int activeTab;
+    CatalogView? catalog;
     readonly CancellationTokenSource lifetime=new();
     bool translating,renaming;
     readonly SemaphoreSlim translationGate=new(1);
@@ -64,7 +65,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
     void WindowClosing(object? sender,CancelEventArgs e)
     {
-        closing=true; lifetime.Cancel(); debounce.Stop(); layoutTimer.Stop(); poll.Stop(); sortPoll.Stop(); saveTimer.Stop(); scanCancel?.Cancel(); StopWatcher();
+        closing=true; catalog?.DisposeView(); lifetime.Cancel(); debounce.Stop(); layoutTimer.Stop(); poll.Stop(); sortPoll.Stop(); saveTimer.Stop(); scanCancel?.Cancel(); StopWatcher();
         settings.Maximized=full?beforeFull==WindowState.Maximized:WindowState==WindowState.Maximized;
         if(!full&&WindowState==WindowState.Normal){settings.Width=Width;settings.Height=Height;}
         SaveSettings();
@@ -120,7 +121,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if(!ready||closing)return;
         var brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(settings.Look.Panel));
-        UndoneTab.Background=activeTab==0?brush:Brushes.Transparent;DoneTab.Background=activeTab==1?brush:Brushes.Transparent;SkippedTab.Background=activeTab==2?brush:Brushes.Transparent;DownloadedTab.Background=activeTab==3?brush:Brushes.Transparent;
+        bool online=CatalogHost.Visibility==Visibility.Visible;CatalogTab.Background=online?brush:Brushes.Transparent;UndoneTab.Background=!online&&activeTab==0?brush:Brushes.Transparent;DoneTab.Background=!online&&activeTab==1?brush:Brushes.Transparent;SkippedTab.Background=!online&&activeTab==2?brush:Brushes.Transparent;DownloadedTab.Background=!online&&activeTab==3?brush:Brushes.Transparent;
         string[] labels=["Phim chưa thực hiện","Phim đã thực hiện","Phim không thực hiện","Phim đã tải"]; Heading.Text=labels[activeTab];QuickTab.Content=labels[(activeTab+1)%4];
         var s=explorerSort??(settings.Sort,settings.Descending);UpdateSortLabel();UpdateStats();
         var list=Library.Sort(films.Where(f=>(activeTab==3||settings.Status(f.Key)==activeTab)&&Library.Matches(f,SearchBox.Text)),s.Item1,s.Item2);
@@ -135,11 +136,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     static T? FindVisual<T>(DependencyObject parent) where T:DependencyObject {for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){var c=VisualTreeHelper.GetChild(parent,i);if(c is T t)return t;var nested=FindVisual<T>(c);if(nested!=null)return nested;}return null;}
     void ListSizeChanged(object sender,SizeChangedEventArgs e){if(!ready)return;int n=Math.Max(1,(int)Math.Floor(Math.Max(CardWidth,e.NewSize.Width-20)/(CardWidth+settings.Look.Spacing)));if(n!=lastColumns){layoutTimer.Stop();layoutTimer.Start();}}
     void SearchChanged(object sender,TextChangedEventArgs e){if(ready)Rebuild(false);}
-    void ShowUndone(object sender,RoutedEventArgs e){activeTab=0;Rebuild(false);}
-    void ShowDone(object sender,RoutedEventArgs e){activeTab=1;Rebuild(false);}
-    void ShowSkipped(object sender,RoutedEventArgs e){activeTab=2;Rebuild(false);}
-    void ShowDownloaded(object sender,RoutedEventArgs e){activeTab=3;Rebuild(false);}
-    void OpenCatalog(object sender,RoutedEventArgs e){if(!renaming)new CatalogWindow(settings){Owner=this}.ShowDialog();}
+    void ShowUndone(object sender,RoutedEventArgs e){ShowLocal(0);}
+    void ShowDone(object sender,RoutedEventArgs e){ShowLocal(1);}
+    void ShowSkipped(object sender,RoutedEventArgs e){ShowLocal(2);}
+    void ShowDownloaded(object sender,RoutedEventArgs e){ShowLocal(3);}
+    void ShowLocal(int tab){activeTab=tab;CatalogHost.Visibility=Visibility.Collapsed;LocalContent.Visibility=Visibility.Visible;Rebuild(false);}
+    void OpenCatalog(object sender,RoutedEventArgs e){if(renaming)return;if(catalog==null){catalog=new CatalogView(settings,ScheduleSave,()=>ShowLocal(activeTab));CatalogHost.Child=catalog;}LocalContent.Visibility=Visibility.Collapsed;CatalogHost.Visibility=Visibility.Visible;Rebuild(false);}
     void OpenDownloads(object sender,RoutedEventArgs e){if(renaming)return;new DownloadWindow(settings){Owner=this}.ShowDialog();RequestScan();}
     async void StartTranslation(){
         if(translating||!settings.TranslateOnStartup||settings.TranslationProvider=="none"||closing)return;
@@ -211,7 +213,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     void ApplySidebar(){bool hide=full||settings.SidebarHidden;Sidebar.Visibility=hide?Visibility.Collapsed:Visibility.Visible;SidebarColumn.Width=new GridLength(hide?0:settings.Look.SidebarWidth);QuickTab.Visibility=hide?Visibility.Visible:Visibility.Collapsed;}
     void FullClick(object sender,RoutedEventArgs e)=>ToggleFull();
     void ToggleFull(){if(!full){beforeFull=WindowState;full=true;WindowState=WindowState.Normal;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;WindowState=WindowState.Maximized;FullButton.Content="⤢";}else{full=false;WindowState=WindowState.Normal;ResizeMode=ResizeMode.CanResize;WindowStyle=WindowStyle.SingleBorderWindow;WindowState=beforeFull;FullButton.Content="⛶";}ApplySidebar();}
-    void WindowKeyDown(object sender,KeyEventArgs e){if(e.Key==Key.F11||(e.Key==Key.Escape&&full)){ToggleFull();e.Handled=true;}else if(e.Key==Key.F5){RefreshClick(sender,e);e.Handled=true;}else if(e.Key==Key.F&&(Keyboard.Modifiers&ModifierKeys.Control)!=0){SearchBox.Focus();SearchBox.SelectAll();e.Handled=true;}}
+    void WindowKeyDown(object sender,KeyEventArgs e){if(e.Key==Key.F11||(e.Key==Key.Escape&&full)){ToggleFull();e.Handled=true;}else if(e.Key==Key.F5){if(CatalogHost.Visibility==Visibility.Visible)catalog?.Refresh();else RefreshClick(sender,e);e.Handled=true;}else if(e.Key==Key.F&&(Keyboard.Modifiers&ModifierKeys.Control)!=0){if(CatalogHost.Visibility==Visibility.Visible)catalog?.FocusSearch();else{SearchBox.Focus();SearchBox.SelectAll();}e.Handled=true;}}
     void PosterLoaded(object sender,RoutedEventArgs e){if(sender is Image image)LoadPoster(image);}
     void PosterUnloaded(object sender,RoutedEventArgs e){if(sender is Image image){image.Tag=null;image.Source=null;}}
     void PosterChanged(object sender,DependencyPropertyChangedEventArgs e){if(sender is Image image&&image.IsLoaded)LoadPoster(image);}

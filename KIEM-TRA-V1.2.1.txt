@@ -1,0 +1,6 @@
+V1.2.1-preview
+Đã kiểm tra cú pháp XML/XAML bằng trình phân tích XML; không tương đương biên dịch WPF.
+Đã đối chiếu đường dẫn trang chủ, danh mục và trang 2 Hồng Quả công khai.
+Chưa chạy ứng dụng, chưa thử WebView2 hay xác minh đọc HTML trực tiếp trong app, chưa chạy bộ test .NET vì môi trường không có SDK.
+Các kiểm thử parser (HTML giả lập), whitelist domain và menu được thêm vào Tests/Program.cs để CI chạy.
+Chưa xác minh API tải từng tập.

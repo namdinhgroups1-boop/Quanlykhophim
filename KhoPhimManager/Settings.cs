@@ -18,6 +18,12 @@ public sealed class Settings
     public int ParallelEpisodes {get;set;}=4;
     public bool FetchOnline {get;set;}
     public string Root {get;set;}="";
+    public string CatalogUrl {get;set;}="https://hongguoduanju.com/category/comic-drama";
+    public double CatalogZoom {get;set;}=126;
+    public double CatalogGap {get;set;}=14;
+    public bool CatalogShowTitle {get;set;}=true;
+    public bool CatalogShowCount {get;set;}=true;
+    public bool CatalogShowPart {get;set;}=true;
     public double Zoom {get;set;}=180;
     public string Sort {get;set;}="name";
     public bool Descending {get;set;}
@@ -39,6 +45,7 @@ public sealed class Settings
             if(!File.Exists(candidate)) continue;
             var s=JsonSerializer.Deserialize<Settings>(File.ReadAllText(candidate))??new Settings();
             s.Look??=new(); s.Look.Normalize(); s.IconPath??=""; s.TranslationModel??="gemini-2.5-flash"; s.TranslationProvider??="none"; s.Root??=""; s.Done??=new(); s.Skipped??=new(); s.Skipped.ExceptWith(s.Done); s.ApiBase??=""; s.Zoom=double.IsFinite(s.Zoom)?Math.Clamp(s.Zoom,75,270):180;
+            s.CatalogUrl??="https://hongguoduanju.com/category/comic-drama";s.CatalogZoom=double.IsFinite(s.CatalogZoom)?Math.Clamp(s.CatalogZoom,90,240):126;s.CatalogGap=double.IsFinite(s.CatalogGap)?Math.Clamp(s.CatalogGap,4,28):14;
             if(s.Sort is not ("name" or "modified" or "created" or "size")) s.Sort="name";
             return s;
         } catch(IOException) { } catch(UnauthorizedAccessException) { } catch(JsonException) { }

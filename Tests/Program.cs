@@ -8,6 +8,18 @@ Directory.CreateDirectory(temp);
 int checks=0;
 void Assert(bool condition,string name){if(!condition)throw new Exception("FAIL: "+name);Console.WriteLine("PASS: "+name);checks++;}
 try {
+    var source=new Uri("https://example.invalid/film/");
+    var links=DownloadLinks.ParseHtml("""<a download data-season="2" data-episode="3" href="e3.mp4">Tải</a><a href="stream.mp4">Xem</a>""",source);
+    Assert(links.Length==1&&links[0].Season==2&&links[0].Episode==3&&links[0].Url=="https://example.invalid/film/e3.mp4","Only explicit numbered download links");
+    var manifest=DownloadLinks.ParseManifest("""{"episodes":[{"season":1,"episode":2,"downloadUrl":"e2.mp4"},{"season":1,"episode":1,"downloadUrl":"e1.mp4"}]}""",source);
+    Assert(manifest.Length==2&&manifest[0].Episode==1,"Manifest sorted episodes");
+    Assert(DownloadLinks.ParseText("1 | 5 | https://example.invalid/e5.mp4").Single().Episode==5,"Manual link parser");
+    bool duplicate=false;try{DownloadLinks.ParseText("1 | 1 | https://example.invalid/a.mp4\n1 | 1 | https://example.invalid/b.mp4");}catch(IOException){duplicate=true;}Assert(duplicate,"Reject ambiguous duplicate links");
+    var baseUri=new Uri("https://hongguoduanju.com/category/comic-drama");
+    var sample="""<a href="/category/comic-drama/fantasy">玄幻</a><a href="/category/comic-drama?page=2">2</a><a href="https://example.invalid/category/comic-drama/fantasy">outside</a><a href="/detail?series_id=123"><img alt="示例第一季" src="https://example.invalid/cover.jpg"/>全69集</a>""";
+    Assert(PublicCatalog.Valid(baseUri)&&!PublicCatalog.Valid(new Uri("https://hongguoduanju.com.example.invalid/")),"Catalog official host only");
+    Assert(PublicCatalog.Menus(sample,baseUri).Single().Label=="玄幻","Read public category link; reject page and outside host");
+    var card=PublicCatalog.Parse(sample).Single();Assert(card.Id=="123"&&card.Count==69&&card.Title=="示例第一季","Public catalog card parser");
     Assert(Numbering.Part("转生日记第三季").Season==3,"Chinese season number");
     Assert(Numbering.Part("23. Nhật ký chuyển sinh S2")==("Nhật ký chuyển sinh",2),"Vietnamese numbered title");
     var root=Path.Combine(temp,"Kho phim");Directory.CreateDirectory(root);
@@ -64,5 +76,14 @@ try {
     Assert(FilmOnline.CustomBase("https://example.invalid/v1/")=="https://example.invalid/v1","Normalize custom HTTPS endpoint");
     bool rejected=false;try{FilmOnline.CustomBase("http://example.invalid/v1");}catch(IOException){rejected=true;}Assert(rejected,"Reject insecure custom endpoint");
     upgraded.Look.ScrollWidth=100;upgraded.Look.Normalize();Assert(upgraded.Look.ScrollWidth==12,"Scrollbar width bounds");
+    var ff=VideoTools.Tool("","ffmpeg");var fp=VideoTools.Tool("","ffprobe");
+    if(File.Exists(ff)&&File.Exists(fp)){
+        var a=Path.Combine(temp,"a.mp4");var b=Path.Combine(temp,"b.mp4");var merged=Path.Combine(temp,"merged.mp4");
+        await VideoTools.Run(ff,["-nostdin","-v","error","-f","lavfi","-i","color=red:s=128x128:r=25","-t","1","-c:v","mpeg4",a],CancellationToken.None);File.Copy(a,b);
+        var badInput=Path.Combine(temp,"bad.mp4");File.WriteAllText(badInput,"not video");bool refused=false;try{await VideoTools.Merge("",[a,badInput],merged,true,CancellationToken.None);}catch(IOException){refused=true;}
+        Assert(refused&&File.Exists(a)&&File.Exists(badInput)&&!File.Exists(merged),"Bad input never deletes source");
+        await VideoTools.Merge("",[a,b],merged,true,CancellationToken.None);Assert(File.Exists(merged)&&!File.Exists(a)&&!File.Exists(b),"Valid merge then delete selected inputs");
+        Assert((await VideoTools.Probe(fp,merged,CancellationToken.None)).Duration>1.9,"Merged output duration");
+    }else Console.WriteLine("SKIP FFmpeg integration tests (tools not on PATH).");
     Console.WriteLine($"All {checks} checks passed.");
 } finally { Directory.Delete(temp,true); }

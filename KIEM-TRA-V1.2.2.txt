@@ -1,0 +1,6 @@
+- Cơ sở: KhoPhimManager-v1.2.1-preview-source.zip.
+- XML/XAML/csproj: đã parse bằng XML parser.
+- FFmpeg Linux CLI: đã thử tạo hai MP4 1 giây, nối stream-copy, ffprobe trả duration 2.000000 và giải mã đầu ra không báo lỗi. Đây chỉ là kiểm tra câu lệnh FFmpeg, không phải chạy mã C# WPF.
+- Thêm kiểm thử C# parser link và gộp/xóa với video mẫu nếu có FFmpeg/FFprobe trên PATH ở runner. Chưa chạy được C# do môi trường không có .NET SDK; chưa chạy trên Windows. GitHub Actions sẽ chạy test và build.
+- Trang Hồng Quả chưa xác minh có link tải theo định dạng được hỗ trợ. Không sử dụng bộ máy hoặc license của phần mềm tham khảo; không giả lập API.
+- Thử trên bản sao kho phim, tắt xóa file lẻ ở lần đầu. Xem HUONG-DAN-TAI-V1.2.2.md.

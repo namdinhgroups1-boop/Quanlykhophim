@@ -53,12 +53,12 @@
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <StackPanel>
         <TextBlock Text="KHO PHIM" FontWeight="Bold" FontSize="22" Foreground="{DynamicResource Accent}" Margin="12,10,0,4"/>
-        <TextBlock Text="MANAGER  /  V1.2.0 PREVIEW" Foreground="{StaticResource Muted}" FontSize="11" Margin="12,0,0,24"/>
+        <TextBlock Text="MANAGER  /  V1.2.2 PREVIEW" Foreground="{StaticResource Muted}" FontSize="11" Margin="12,0,0,24"/>
         <Button x:Name="UndoneTab" Click="ShowUndone" Margin="0,0,0,8" HorizontalContentAlignment="Left"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="◷  Phim chưa thực hiện" FontSize="13"/><TextBlock x:Name="UndoneCount" Grid.Column="1" Text="0" Foreground="{DynamicResource Accent}"/></Grid></Button>
         <Button x:Name="DoneTab" Click="ShowDone" Margin="0,0,0,8"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="✓  Phim đã thực hiện" FontSize="13"/><TextBlock x:Name="DoneCount" Grid.Column="1" Text="0" Foreground="#9BE1AD"/></Grid></Button>
         <Button x:Name="SkippedTab" Click="ShowSkipped" Margin="0,0,0,8"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="⊘  Phim không thực hiện" FontSize="13"/><TextBlock x:Name="SkippedCount" Grid.Column="1" Text="0" Foreground="#E78787"/></Grid></Button>
         <Button x:Name="DownloadedTab" Click="ShowDownloaded" Margin="0,0,0,8"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="▤  Phim đã tải" FontSize="13"/><TextBlock x:Name="DownloadedCount" Grid.Column="1" Text="0"/></Grid></Button>
-        <Button Content="◉  Kho phim Hồng Quả" Click="OpenCatalog" Margin="0,0,0,8"/>
+        <Button x:Name="CatalogTab" Content="◉  Kho phim Hồng Quả" Click="OpenCatalog" Margin="0,0,0,8"/>
         <Button Content="↓  Tải video từ link" Click="OpenDownloads" Margin="0,0,0,8"/>
       </StackPanel>
       <StackPanel Grid.Row="2" Margin="8,0,8,8">
@@ -68,7 +68,7 @@
         <Button Content="⚙  Cài đặt" Click="OpenSettings"/>
       </StackPanel>
     </Grid>
-    <Border Grid.Column="1" Background="{DynamicResource Panel}" CornerRadius="14" Padding="20,14,20,10">
+    <Border x:Name="LocalContent" Grid.Column="1" Background="{DynamicResource Panel}" CornerRadius="14" Padding="20,14,20,10">
       <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <DockPanel LastChildFill="True" Margin="0,4,0,15">
@@ -105,5 +105,6 @@
         <TextBlock Grid.Row="4" x:Name="StatusText" Text="Sẵn sàng" Foreground="{StaticResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,7,0,0"/>
       </Grid>
     </Border>
+    <Border x:Name="CatalogHost" Grid.Column="1" Background="{DynamicResource Panel}" CornerRadius="14" Padding="20,14,20,10" Visibility="Collapsed"/>
   </Grid>
 </Window>

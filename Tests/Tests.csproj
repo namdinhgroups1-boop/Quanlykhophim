@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><EnableWindowsTargeting>true</EnableWindowsTargeting></PropertyGroup>
   <ItemGroup>
+    <Compile Include="../KhoPhimManager/DownloadLinks.cs" Link="DownloadLinks.cs"/>
+    <Compile Include="../KhoPhimManager/VideoTools.cs" Link="VideoTools.cs"/>
+    <Compile Include="../KhoPhimManager/PublicCatalog.cs" Link="PublicCatalog.cs"/>
     <Compile Include="../KhoPhimManager/Numbering.cs" Link="Numbering.cs"/>
     <Compile Include="../KhoPhimManager/Library.cs" Link="Library.cs"/>
     <Compile Include="../KhoPhimManager/Settings.cs" Link="Settings.cs"/>
