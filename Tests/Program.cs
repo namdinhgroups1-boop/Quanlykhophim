@@ -258,5 +258,48 @@ try {
     Assert(FilmNaming.Desired(legacyDone,tstate)=="Y - 87. Phim hoàn thành cũ S1","Legacy saved Done gets marker without renumbering");
     tstate.Names[td.Key]=new NamePreference(LastFolderName:td.Name);tstate.SetStatus(td.Key,1);
     Assert(tstate.Status(td with{Name="4. Tab đích E S1"})==0,"Removing a previously committed status marker restores pending");
+    // V2.3.4: merged inventory, exact stem+directory pairing, no dropped orphan files,
+    // real numeric sorting, file-cell resolution and Unicode-safe middle ellipsis.
+    var mediaRoot=Directory.CreateDirectory(Path.Combine(temp,"Media234")).FullName;
+    var media2=Directory.CreateDirectory(Path.Combine(mediaRoot,"2. Media S3")).FullName;
+    var media10=Directory.CreateDirectory(Path.Combine(mediaRoot,"10. Media khác S1")).FullName;
+    var mediaUn=Directory.CreateDirectory(Path.Combine(mediaRoot,"Media chưa số S1")).FullName;
+    var mediaDone=Directory.CreateDirectory(Path.Combine(mediaRoot,"Y - 1. Đã xong S1")).FullName;
+    var mediaSkip=Directory.CreateDirectory(Path.Combine(mediaRoot,"X - 1. Bỏ qua S1")).FullName;
+    string stem="Toàn năng thức tỉnh S3";
+    File.WriteAllBytes(Path.Combine(media2,stem+".mp4"),new byte[400]);
+    File.WriteAllBytes(Path.Combine(media2,stem+".MP3"),new byte[150]);
+    File.WriteAllText(Path.Combine(media2,stem+".srt"),"subtitle");
+    File.WriteAllText(Path.Combine(media2,"khác.srt"),"orphan");
+    var mediaSub=Directory.CreateDirectory(Path.Combine(media2,"sub")).FullName;
+    File.WriteAllText(Path.Combine(mediaSub,stem+".srt"),"different directory");
+    File.WriteAllBytes(Path.Combine(media10,"Video S1.mp4"),new byte[200]);
+    File.WriteAllBytes(Path.Combine(mediaUn,"chỉ âm thanh.mp3"),new byte[20]);
+    File.WriteAllBytes(Path.Combine(mediaDone,"done.mp4"),new byte[5]);
+    File.WriteAllText(Path.Combine(mediaSkip,"skip.srt"),"skip");
+    var mergedFilms=Library.Scan(mediaRoot,CancellationToken.None).Films;
+    var mergedState=new Settings();
+    var merged=MediaInventory.Build(mergedFilms,mergedState,"");
+    Assert(merged.Length==5&&merged.Sum(r=>new[]{r.Video,r.Mp3,r.Srt}.Count(m=>m!=null))==7,"Merged inventory contains all pending files only, including audio/subtitle-only rows");
+    var paired=merged.Single(r=>r.VideoName==stem+".mp4");
+    Assert(paired.Number==2&&paired.Mp3Name==stem+".MP3"&&paired.SrtName==stem+".srt"&&paired.Folder==media2,"Pair equal stems within directory, show folder number");
+    Assert(paired.FileAt("video")==paired.Video&&paired.FileAt("mp3")==paired.Mp3&&paired.FileAt("srt")==paired.Srt&&paired.FileAt("videoSize")==null,"Only name cells resolve file payloads");
+    Assert(merged.Any(r=>r.Folder==mediaSub&&r.Video==null&&r.Srt!=null)&&merged.Any(r=>r.Mp3!=null&&r.Video==null&&r.Number==null),"Keep subfolder and orphan files separate");
+    var noOrder=MediaInventory.Sort(merged,"no",false);
+    Assert(noOrder[0].Number==2&&noOrder[^2].Number==10&&noOrder[^1].Number==null,"Sort numbers numerically; missing numbers last");
+    Assert(MediaInventory.Sort(merged,"no",true)[0].Number==10&&MediaInventory.Sort(merged,"no",true)[^1].Number==null,"Reverse numeric sort; missing last");
+    Assert(MediaInventory.Sort(merged,"videoSize",false)[0].Video?.Bytes==200&&MediaInventory.Sort(merged,"videoSize",true)[0].Video?.Bytes==400,"Sort bytes numerically in both directions");
+    Assert(MediaInventory.Build(mergedFilms,mergedState,"khác.srt").Single().SrtName=="khác.srt","Search includes orphan subtitle name");
+    Assert(mergedFilms.Single(f=>f.Folder==media2).VideoCount==1&&mergedFilms.Single(f=>f.Folder==media2).Bytes==400,"MP3/SRT do not change gallery video count or size");
+    string longName="Toàn năng thức tỉnh nghề nghiệp thần cấp S3.mp4";
+    var shortened=MiddleEllipsis.Fit(longName,21,s=>s.Length);
+    Assert(shortened.StartsWith("To")&&shortened.Contains("...")&&shortened.EndsWith("S3.mp4")&&shortened.Length<=21,"Middle ellipsis keeps name beginning and season/extension");
+    Assert(MiddleEllipsis.Fit(longName,200,s=>s.Length)==longName&&MiddleEllipsis.Fit(longName,2,s=>s.Length)=="","Full text when wide, safe narrow fallback");
+    var combinedText="A\u0301 rất dài S12.srt";
+    var combinedShort=MiddleEllipsis.Fit(combinedText,13,s=>s.Length);
+    Assert(combinedShort.StartsWith("A\u0301")&&combinedShort.EndsWith("S12.srt"),"Ellipsis does not split combining marks");
+    mergedState.MediaColumnWidths["video"]=321;mergedState.MediaColumnWidths["mp3Size"]=92;mergedState.MediaSort="mp3Size";mergedState.MediaDescending=true;
+    string mediaPrefs=Path.Combine(temp,"mediaPrefs.json");mergedState.Save(mediaPrefs);var reloadedMedia=Settings.Load(mediaPrefs);
+    Assert(reloadedMedia.MediaColumnWidths["video"]==321&&reloadedMedia.MediaColumnWidths["mp3Size"]==92&&reloadedMedia.MediaSort=="mp3Size"&&reloadedMedia.MediaDescending,"Remember independent column widths and sort preferences");
     Console.WriteLine($"All {checks} checks passed.");
 } finally { Directory.Delete(temp,true); }

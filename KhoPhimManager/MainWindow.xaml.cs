@@ -35,9 +35,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     bool fileDragging;
     Point fileDragStart;
     LocalMedia[]? fileDragSelection;
-    LocalMedia? deferredMediaClick;
-    LocalMedia[] visibleFiles=[];
-    bool FileTab=>activeTab is 3 or 4;
+    DataGridCellInfo? deferredMediaClick;
+    MediaRow[] visibleFiles=[];
+    MediaRow[] mediaInventory=[];
+    Film[]? mediaSource;
+    string? mediaQuery, appliedMediaSort;
+    bool appliedMediaDescending;
+    bool FileTab=>activeTab==3;
     bool ListMode=>settings.Zoom<=75;
     WindowState beforeFull;
     (string Sort,bool Descending)? explorerSort;
@@ -62,7 +66,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     public MainWindow()
     {
-        InitializeComponent(); DataContext=this;
+        InitializeComponent(); DataContext=this; RestoreMediaColumns();
         debounce.Tick+=(_,_)=>{debounce.Stop(); RequestScan();};
         layoutTimer.Tick+=(_,_)=>{layoutTimer.Stop(); Rebuild(true);};
         poll.Tick+=(_,_)=>{if(settings.AutoSync&&!mutatingNames){if(watcher is null) StartWatcher(); RequestScan();}};
@@ -86,7 +90,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if(!full&&WindowState==WindowState.Normal){settings.Width=Width;settings.Height=Height;}
         SaveSettings();
     }
-    bool SaveSettings(bool showError=false) {try {settings.Save();return true;} catch(Exception ex){if(!closing){StatusText.Text="Không lưu được cài đặt: "+ex.Message;if(showError)MessageBox.Show(this,ex.Message,"Không lưu được",MessageBoxButton.OK,MessageBoxImage.Warning);}return false;}}
+    bool SaveSettings(bool showError=false) {try {CaptureMediaColumns();settings.Save();return true;} catch(Exception ex){if(!closing){StatusText.Text="Không lưu được cài đặt: "+ex.Message;if(showError)MessageBox.Show(this,ex.Message,"Không lưu được",MessageBoxButton.OK,MessageBoxImage.Warning);}return false;}}
     void ScheduleSave(){saveTimer.Stop();saveTimer.Start();}
     void StopWatcher(){if(watcher!=null){watcher.EnableRaisingEvents=false;watcher.Dispose();watcher=null;}}
     void StartWatcher()
@@ -330,7 +334,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
     static bool Equivalent(Film[] a,Film[] b){if(a.Length!=b.Length)return false;for(int i=0;i<a.Length;i++){var x=a[i];var y=b[i];if((x with{Tags=y.Tags,Cast=y.Cast,Mp4Paths=y.Mp4Paths,Media=y.Media})!=y||!x.Tags.SequenceEqual(y.Tags)||!x.Cast.SequenceEqual(y.Cast)||!x.Mp4Paths.SequenceEqual(y.Mp4Paths)||!x.Media.SequenceEqual(y.Media))return false;}return true;}
     void ReadExplorerSort(){if(!ready||closing)return;var next=settings.FollowExplorer?ExplorerSort.Read(settings.Root):null;if(next!=explorerSort){explorerSort=next;Rebuild(true);}else UpdateSortLabel();}
-    void UpdateSortLabel(){SortLabel.Text="Theo bộ phim · Số ↑ · Ngày tải ↓";}
+    void UpdateSortLabel(){SortLabel.Text="Theo bộ phim · Số ↑ · Ngày tải ↓";SortLabel.ToolTip=null;}
     void UpdateStats(ScanResult? result=null){int done=films.Count(f=>settings.Status(f)==1), skipped=films.Count(f=>settings.Status(f)==2);DoneCount.Text=done.ToString();SkippedCount.Text=skipped.ToString();UndoneCount.Text=(films.Length-done-skipped).ToString();TotalsText.Text=$"{films.Length} phim  ·  {Library.Size(films.Sum(f=>f.Bytes))}";if(result!=null){DiskText.Text=result.Available.HasValue?$"{Library.Size(result.Available.Value)} trống":"Dung lượng ổ đĩa: —";DiskBar.Value=result.Total is >0 && result.Available.HasValue?Math.Clamp((1-(double)result.Available.Value/result.Total.Value)*100,0,100):0;}}
     void Rebuild(bool preserveScroll)
     {
@@ -338,8 +342,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(settings.Look.Panel));
         UndoneTab.Background=!settingsOpen&&activeTab==0?brush:Brushes.Transparent;DoneTab.Background=!settingsOpen&&activeTab==1?brush:Brushes.Transparent;SkippedTab.Background=!settingsOpen&&activeTab==2?brush:Brushes.Transparent;
         SettingsTab.Background=settingsOpen?brush:Brushes.Transparent;
-        VideoTab.Background=!settingsOpen&&activeTab==3?brush:Brushes.Transparent;SubtitleTab.Background=!settingsOpen&&activeTab==4?brush:Brushes.Transparent;
-        string[] labels=["Phim chưa thực hiện","Phim đã thực hiện","Phim không thực hiện","Video","Phụ đề"]; Heading.Text=labels[activeTab];QuickTab.Content=labels[(activeTab+1)%labels.Length];
+        VideoTab.Background=!settingsOpen&&activeTab==3?brush:Brushes.Transparent;
+        string[] labels=["Phim chưa thực hiện","Phim đã thực hiện","Phim không thực hiện","Video"]; Heading.Text=labels[activeTab];QuickTab.Content=labels[(activeTab+1)%labels.Length];
         UpdateSortLabel();UpdateStats();if(settingsOpen)return;
         FilmList.Visibility=FileTab?Visibility.Collapsed:Visibility.Visible;
         MediaList.Visibility=FileTab?Visibility.Visible:Visibility.Collapsed;
@@ -389,8 +393,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     void ShowDone(object sender,RoutedEventArgs e){CloseSettings();activeTab=1;Rebuild(false);}
     void ShowSkipped(object sender,RoutedEventArgs e){CloseSettings();activeTab=2;Rebuild(false);}
     void ShowVideos(object sender,RoutedEventArgs e){CloseSettings();activeTab=3;Rebuild(false);}
-    void ShowSubtitles(object sender,RoutedEventArgs e){CloseSettings();activeTab=4;Rebuild(false);}
-    void SwitchTab(object sender,RoutedEventArgs e){CloseSettings();activeTab=(activeTab+1)%5;Rebuild(false); }
+    void SwitchTab(object sender,RoutedEventArgs e){CloseSettings();activeTab=(activeTab+1)%4;Rebuild(false); }
     void OpenSettings(object sender,RoutedEventArgs e)
     {
         if(mutatingNames||normalizingNames||settingsOpen)return;
@@ -444,26 +447,66 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         },"Không hoàn tất thao tác chuyển tab");
     }
 
-    void RebuildMedia(){
-        string extension=activeTab==3?".mp4":".srt";
-        var next=Library.MediaFor(films,settings,extension,SearchBox.Text);
-        if(!visibleFiles.SequenceEqual(next)||MediaList.ItemsSource is null){
-            var selection=MediaList.SelectedItems.OfType<LocalMedia>().Select(m=>m.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            visibleFiles=next;MediaList.ItemsSource=visibleFiles;
-            foreach(var item in next)if(selection.Contains(item.FullPath))MediaList.SelectedItems.Add(item);
+    void RestoreMediaColumns(){
+        foreach(var col in MediaList.Columns){
+            if(settings.MediaColumnWidths.TryGetValue(col.SortMemberPath,out double width)&&double.IsFinite(width))
+                col.Width=new DataGridLength(Math.Clamp(width,40,1800));
+            col.SortDirection=col.SortMemberPath==settings.MediaSort?(settings.MediaDescending?ListSortDirection.Descending:ListSortDirection.Ascending):null;
         }
+    }
+    void CaptureMediaColumns(){
+        if(!ready||MediaList is null)return;
+        foreach(var col in MediaList.Columns){
+            double width=col.Width.IsAbsolute?col.Width.Value:col.ActualWidth;
+            if(double.IsFinite(width)&&width>=40)settings.MediaColumnWidths[col.SortMemberPath]=Math.Clamp(width,40,1800);
+        }
+    }
+    void RebuildMedia(){
+        if(fileDragging)return;
+        string query=SearchBox.Text.Trim();
+        bool inventoryChanged=!ReferenceEquals(mediaSource,films)||mediaQuery!=query;
+        if(inventoryChanged){
+            mediaInventory=MediaInventory.Build(films,settings,query);mediaSource=films;mediaQuery=query;
+        }
+        bool sortChanged=appliedMediaSort!=settings.MediaSort||appliedMediaDescending!=settings.MediaDescending;
+        var next=inventoryChanged||sortChanged?MediaInventory.Sort(mediaInventory,settings.MediaSort,settings.MediaDescending):visibleFiles;
+        appliedMediaSort=settings.MediaSort;appliedMediaDescending=settings.MediaDescending;
+        if(!visibleFiles.SequenceEqual(next)||MediaList.ItemsSource is null){
+            var selection=MediaSelection().Select(m=>m.FullPath).ToHashSet(StringComparer.Ordinal);
+            var current=FileFromCell(MediaList.CurrentCell)?.FullPath;
+            MediaList.UnselectAllCells();visibleFiles=next;MediaList.ItemsSource=visibleFiles;
+            if(selection.Count>0||current!=null){
+                var fileColumns=MediaList.Columns.Where(c=>IsFileColumn(c.SortMemberPath)).ToArray();
+                foreach(var row in next)foreach(var col in fileColumns){
+                    var file=row.FileAt(col.SortMemberPath);if(file==null)continue;
+                    var cell=new DataGridCellInfo(row,col);
+                    if(selection.Contains(file.FullPath)&&!MediaList.SelectedCells.Contains(cell))MediaList.SelectedCells.Add(cell);
+                    if(string.Equals(current,file.FullPath,StringComparison.Ordinal))MediaList.CurrentCell=cell;
+                }
+            }
+        }
+        foreach(var col in MediaList.Columns)col.SortDirection=col.SortMemberPath==settings.MediaSort?(settings.MediaDescending?ListSortDirection.Descending:ListSortDirection.Ascending):null;
         EmptyPanel.Visibility=next.Length==0?Visibility.Visible:Visibility.Collapsed;
-        EmptyText.Text=activeTab==3?"Không có file MP4 phù hợp.":"Không có file SRT phù hợp.";
-        SortLabel.Text=$"{next.Length} tệp · Phim chưa thực hiện";
+        EmptyText.Text="Không có file MP4, MP3 hoặc SRT phù hợp.";
+        SortLabel.Text=$"{next.Length} dòng · Phim chưa thực hiện";
+        SortLabel.ToolTip="Chọn ô Video, Mp3 hoặc SRT. Ctrl+A chọn tất cả file ở cột hiện tại; Ctrl+C hoặc kéo thả để sao chép.";
     }
-    LocalMedia? MediaAt(object source){
-        if(source is not DependencyObject d)return null;
-        return (ItemsControl.ContainerFromElement(MediaList,d) as ListBoxItem)?.DataContext as LocalMedia;
+    void MediaSorting(object sender,DataGridSortingEventArgs e){
+        e.Handled=true;string key=e.Column.SortMemberPath;if(!MediaInventory.IsSortKey(key))return;
+        settings.MediaDescending=settings.MediaSort==key&&!settings.MediaDescending;settings.MediaSort=key;
+        RebuildMedia();ScheduleSave();
     }
-    LocalMedia[] MediaSelection()=>MediaList.SelectedItems.OfType<LocalMedia>().ToArray();
+    static bool IsFileColumn(string key)=>key is "video" or "mp3" or "srt";
+    static LocalMedia? FileFromCell(DataGridCellInfo cell)=>cell.IsValid&&cell.Item is MediaRow row?row.FileAt(cell.Column.SortMemberPath):null;
+    DataGridCellInfo? MediaAt(object source){
+        for(DependencyObject? p=source as DependencyObject;p!=null&&p!=MediaList;p=p is Visual?VisualTreeHelper.GetParent(p):LogicalTreeHelper.GetParent(p))
+            if(p is DataGridCell cell&&cell.DataContext is MediaRow row)return new DataGridCellInfo(row,cell.Column);
+        return null;
+    }
+    LocalMedia[] MediaSelection()=>MediaList.SelectedCells.Select(FileFromCell).OfType<LocalMedia>().DistinctBy(m=>m.FullPath,StringComparer.Ordinal).ToArray();
     bool CanUseMedia(){if(mutatingNames||normalizingNames){StatusText.Text="Đang cập nhật đường dẫn; thử lại sau khi hoàn tất.";return false;}return !closing;}
     string[] MediaPaths(LocalMedia[] items){
-        var paths=items.Select(m=>m.FullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var paths=items.Select(m=>m.FullPath).Distinct(StringComparer.Ordinal).ToArray();
         if(paths.Any(p=>!File.Exists(p)))throw new IOException("Một số tệp đã thay đổi hoặc không còn tồn tại. Cập nhật kho phim và chọn lại.");
         return paths;
     }
@@ -475,17 +518,20 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
     void MediaKeyDown(object sender,KeyEventArgs e){
         if((Keyboard.Modifiers&ModifierKeys.Control)==0)return;
-        if(e.Key==Key.A){MediaList.SelectAll();e.Handled=true;}
-        else if(e.Key==Key.C){CopyMedia();e.Handled=true;}
+        if(e.Key==Key.A){
+            e.Handled=true;var current=MediaList.CurrentCell;
+            if(!current.IsValid||!IsFileColumn(current.Column.SortMemberPath)){StatusText.Text="Chọn một ô Video, Mp3 hoặc SRT rồi nhấn Ctrl+A để chọn tất cả tệp cùng loại.";return;}
+            MediaList.UnselectAllCells();foreach(var row in visibleFiles)if(row.FileAt(current.Column.SortMemberPath)!=null){var cell=new DataGridCellInfo(row,current.Column);if(!MediaList.SelectedCells.Contains(cell))MediaList.SelectedCells.Add(cell);}
+        }else if(e.Key==Key.C){CopyMedia();e.Handled=true;}
     }
     void MediaMouseDown(object sender,MouseButtonEventArgs e){
-        fileDragSelection=null;deferredMediaClick=null;var item=MediaAt(e.OriginalSource);if(item==null)return;
+        fileDragSelection=null;deferredMediaClick=null;var hit=MediaAt(e.OriginalSource);
+        if(hit is not DataGridCellInfo cell||FileFromCell(cell) is not LocalMedia item||Keyboard.Modifiers!=ModifierKeys.None)return;
         fileDragStart=e.GetPosition(MediaList);
-        var selected=MediaSelection();
-        // Preserve a multi-selection for drag even if ListBox collapses it on mouse-down.
-        fileDragSelection=selected.Contains(item)&&Keyboard.Modifiers==ModifierKeys.None?selected:null;
-        if(fileDragSelection==null&&Keyboard.Modifiers==ModifierKeys.None)fileDragSelection=[item];
-        else if(fileDragSelection is {Length:>1}){deferredMediaClick=item;MediaList.Focus();e.Handled=true;}
+        if(MediaList.SelectedCells.Contains(cell)){
+            var selected=MediaSelection();fileDragSelection=selected.Length>0?selected:[item];
+            if(MediaList.SelectedCells.Count>1){deferredMediaClick=cell;MediaList.Focus();e.Handled=true;}
+        }else fileDragSelection=[item];
     }
     void MediaMouseMove(object sender,MouseEventArgs e){
         if(e.LeftButton!=MouseButtonState.Pressed){fileDragSelection=null;deferredMediaClick=null;return;}if(fileDragSelection==null||fileDragging)return;
@@ -495,22 +541,28 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         try{var paths=MediaPaths(selection);if(paths.Length==0)return;
             fileDragging=true;var data=new DataObject(DataFormats.FileDrop,paths);DragDrop.DoDragDrop(MediaList,data,DragDropEffects.Copy);
         }catch(Exception ex){StatusText.Text="Không kéo được tệp: "+ex.Message;}
-        finally{fileDragging=false;}
+        finally{fileDragging=false;if(FileTab&&!closing)RebuildMedia();}
+    }
+    void SelectMediaCell(DataGridCellInfo cell){
+        if(!cell.IsValid||!MediaList.Items.Contains(cell.Item))return;
+        MediaList.UnselectAllCells();MediaList.CurrentCell=cell;if(!MediaList.SelectedCells.Contains(cell))MediaList.SelectedCells.Add(cell);
     }
     void MediaMouseUp(object sender,MouseButtonEventArgs e){
-        if(deferredMediaClick is LocalMedia item){MediaList.UnselectAll();MediaList.SelectedItem=item;e.Handled=true;}
+        if(deferredMediaClick is DataGridCellInfo cell){SelectMediaCell(cell);e.Handled=true;}
         deferredMediaClick=null;fileDragSelection=null;
     }
     void MediaDoubleClick(object sender,MouseButtonEventArgs e){
-        var item=MediaAt(e.OriginalSource);if(item==null||!CanUseMedia())return;
-        try{var paths=MediaPaths([item]);Process.Start(new ProcessStartInfo(paths[0]){UseShellExecute=true});}
-        catch(Exception ex){StatusText.Text="Không mở được tệp: "+ex.Message;}
+        var hit=MediaAt(e.OriginalSource);if(hit is not DataGridCellInfo cell||!CanUseMedia())return;
+        try{
+            if(FileFromCell(cell) is LocalMedia file){var paths=MediaPaths([file]);Process.Start(new ProcessStartInfo(paths[0]){UseShellExecute=true});}
+            else if(cell.Column.SortMemberPath=="path"&&cell.Item is MediaRow row)OpenFolder(row.Folder);
+        }catch(Exception ex){StatusText.Text="Không mở được tệp: "+ex.Message;}
     }
     void MediaMenu(object sender,MouseButtonEventArgs e){
-        var item=MediaAt(e.OriginalSource);if(item==null)return;e.Handled=true;
-        if(!MediaList.SelectedItems.Contains(item)){MediaList.UnselectAll();MediaList.SelectedItem=item;}
-        var menu=TextMenu(MediaList);AddMenu(menu,"Sao chép tệp",CopyMedia);
-        AddMenu(menu,"Mở thư mục chứa tệp",()=>{if(CanUseMedia())OpenFolder(item.Folder);});menu.IsOpen=true;
+        var hit=MediaAt(e.OriginalSource);if(hit is not DataGridCellInfo cell||cell.Item is not MediaRow row)return;e.Handled=true;
+        if(!MediaList.SelectedCells.Contains(cell))SelectMediaCell(cell);
+        var menu=TextMenu(MediaList);AddMenu(menu,"Sao chép tệp",CopyMedia,MediaSelection().Length>0);
+        AddMenu(menu,"Mở thư mục chứa tệp",()=>{if(CanUseMedia())OpenFolder(row.Folder);});menu.IsOpen=true;
     }
 
     void ApplyAppearance(){

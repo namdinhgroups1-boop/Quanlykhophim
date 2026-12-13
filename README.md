@@ -1,3 +1,30 @@
+# Kho Phim Manager V2.3.4
+
+**Nền mã nguồn: V2.3.3 đã được người dùng xác nhận chạy mượt.** Chỉ sửa danh sách file, bổ sung MP3 vào dữ liệu lần quét hiện có. Không thay đổi thuật toán dịch, xếp hàng, chuyển tab, dồn số, đồng bộ tên, Cache hay bố cục ảnh bìa.
+
+## Thay đổi V2.3.4 (ưu tiên hơn các mô tả lịch sử bên dưới)
+
+- Bỏ tab Phụ đề riêng; tab **Video** tổng hợp MP4, MP3 và SRT của phim Chưa thực hiện, kể cả trong thư mục con. Bảy cột cố định: **No – Video – Size – Mp3 – Size – SRT – Path**. No lấy từ thư mục phim cấp đầu; phim chưa đánh số để trống. Size tương ứng riêng với MP4/MP3, Path là thư mục chứa file thực tế. Không làm thay đổi số lượng/dung lượng video trên ảnh bìa khi có MP3/SRT.
+- Ghép các file có cùng tên trước phần mở rộng và cùng thư mục thực tế, không phân biệt hoa thường của đuôi file. Không đoán ghép các tên khác nhau: file thiếu cặp xuất hiện riêng trên dòng với ô trống. Trường hợp tên trùng mơ hồ trên ổ phân biệt hoa thường cũng hiển thị riêng. Không tạo/chuyển đổi/xóa file.
+- Kéo mép tiêu đề để thay đổi độ rộng; nhấn đúp mép tiêu đề dùng Auto của DataGrid; nhấn tiêu đề để sắp xếp và đảo chiều. Sắp xếp số và dung lượng bằng giá trị số; tên/đường dẫn theo so sánh tên tự nhiên của Windows. Ô thiếu file/số đứng cuối; mặc định No tăng dần, sau đó phần S. Lưu độ rộng và kiểu sắp xếp vào settings hiện có khi lưu/thoát bình thường.
+- Tên Video/Mp3/SRT và Path một dòng, rút gọn ở giữa bằng `...` khi cột hẹp, ưu tiên giữ số phần và đuôi file, tooltip luôn có tên đầy đủ. Nếu cột quá hẹp không đủ chỗ cho cả hậu tố, chỉ giữ phần đuôi có thể chứa hoặc dấu ba chấm. Không thay đổi dữ liệu thật.
+- **Chọn ô tên file**, không chọn toàn bộ dòng: Ctrl/Shift để chọn nhiều, Ctrl+A chọn tất cả file không trống trong cột Video/Mp3/SRT hiện hành; Ctrl+C hoặc chuột phải Sao chép tệp, dán vào Explorer. Kéo từ ô đã chọn sẽ gửi FileDrop với chính các file đang chọn (Copy). Các cột No/Size/Path không tạo file payload. Có thể chọn ô thuộc nhiều loại nếu muốn; Shift chọn dải ô theo cơ chế DataGrid. Nhấn đúp ô tên để mở file, nhấn đúp Path hoặc chuột phải để mở thư mục. Ứng dụng đích phải hỗ trợ loại file/kéo thả tương ứng. Dán trước khi chuyển/đổi tên thư mục, vì clipboard giữ đường dẫn gốc.
+- Dùng inventory trong bộ nhớ lấy từ lần quét chung, không thêm watcher, poll, ffprobe hay thumbnail; không quét ổ đĩa khi sắp xếp/đổi độ rộng. DataGrid bật virtualization hàng/cột và recycling. Không đổi file gốc khi thao tác danh sách. Kiểm tra đường dẫn và tạm chặn sử dụng file khi đang giao dịch đổi tên, kế thừa cơ chế an toàn V2.3.3.
+
+## Đóng gói V2.3.4
+
+1. Giữ bản chạy/mã nguồn V2.3.3 và sao lưu `%LOCALAPPDATA%\KhoPhimManager`. Thử trên bản sao kho phim. Không chạy nhiều bản đồng thời.
+2. Giải nén, tải đè thư mục `KhoPhimManager`, `Tests`, README.md, KIEM-TRA.txt và `.github/workflows/build.yml` vào đúng cấp repository. Hai file C# mới về MiddleEllipsis và file MediaInventory.cs phải được upload cùng mã nguồn. Giữ Assets/app.ico. Nếu không upload được `.github`, dán nội dung YAML kèm theo vào workflow hiện có.
+3. Actions → Build Kho Phim Manager Windows → Run workflow trên commit mới. Workflow chạy console tests trước publish. Nếu test/build thất bại, không tạo artifact.
+4. Tải `KhoPhimManager-v2.3.4-Windows-x64`, giải nén vào thư mục mới, chạy `KhoPhimManager.exe`. Kiểm tra cột, thu nhỏ/mở rộng, chọn nhiều ô, kéo thả MP4/MP3/SRT, đóng/mở lại và kiểm tra chức năng kho phim cũ.
+
+Chưa chạy bộ test C# hoặc build WPF trong môi trường hiện tại (không có .NET SDK/Windows). Kiểm tra tĩnh không thay thế cho build hoặc chạy thực tế.
+
+---
+
+# Tài liệu lịch sử V2.3.3 và trước đó
+Nội dung cũ về hai tab file, cách hiển thị file và artifact được thay bằng V2.3.4 ở trên. Các quy tắc quản lý phim V2.3.3 vẫn giữ nguyên.
+
 # Kho Phim Manager V2.3.3
 
 **Nền mã nguồn: V2.3.2.** Ưu tiên thao tác nền, dữ liệu nhất quán, không khóa toàn bộ giao diện.

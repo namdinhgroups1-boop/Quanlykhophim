@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>KhoPhimManager</AssemblyName>
-    <Version>2.3.3</Version>
+    <Version>2.3.4</Version>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationIcon>Assets/app.ico</ApplicationIcon>
   </PropertyGroup>

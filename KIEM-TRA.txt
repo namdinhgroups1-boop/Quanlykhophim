@@ -1,9 +1,8 @@
-V2.3.3 — kiểm tra trước phát hành
-- Nền: KhoPhimManager-v2.3.2-source.zip, sửa trên mã nguồn thật.
-- Thay đổi: nhóm theo tab+số; chuyển tất cả phần liên quan; số đích max+1; dồn từng nhóm số ở tab nguồn; X/Y; thêm 2 danh sách file từ scan hiện có; multi-select, clipboard và FileDrop Copy.
-- Không đổi MP4/SRT khi đổi tiền tố/số; không ghi đè file; rollback riêng giao dịch nếu lỗi; giữ cache và giao diện hiện có.
-- Bộ Tests/Program.cs mở rộng các trường hợp độc lập số giữa tab, chuyển phần, dồn số theo từng nhóm, bảo toàn file, đọc SRT, lọc tab, tìm file, đọc prefix/migration. GitHub Actions chạy test trước publish.
-- Chưa chạy bộ test .NET, chưa biên dịch C#/WPF, chưa kiểm thử hoặc đo độ mượt trên Windows tại môi trường này.
-- Nếu dồn số gặp lỗi sau khi chuyển phim, giữ các bước đã hoàn thành, thông báo lỗi và không tự động chạy lặp. Có thể còn lỗ số.
-- Thử trên bản sao kho phim và sao lưu settings/cache trước khi sử dụng kho chính.
-- Kiểm tra tĩnh thực tế: parse 5 tệp XML/XAML/csproj; kiểm tra 37 tên handler MainWindow có khai báo; YAML workflow hợp lệ, test trước publish; không còn ConfirmPlan/LibraryPanel.IsEnabled. Đây không phải kiểm tra compile.
+V2.3.4 — kiểm tra trước phát hành
+- Nền chính xác: KhoPhimManager-v2.3.3-source.zip. Chỉ sửa phần tab file và scan MP3, thêm thiết lập cột/sort. FilmNaming.cs, FilmOnline.cs, DetailWindow.cs, Appearance.cs và App.xaml/cs giữ nguyên.
+- Danh sách hợp nhất Video/Mp3/SRT: No lấy từ thư mục phim, ghép cùng stem+cùng thư mục; giữ file lẻ; ô trống khi thiếu. Không ghi/xóa/đổi tên file trong module này. Chọn theo ô tên, kéo FileDrop Copy, Ctrl+A theo cột đang chọn, Ctrl+C file thật. Không thêm watcher/poll.
+- Cột DataGrid thay đổi độ rộng/sort, virtualization hàng/cột, recycling, cuộn ngang. Tên/path rút giữa bằng ... và tooltip đầy đủ, không thay đổi dữ liệu thật.
+- Tests/Program.cs bổ sung kiểm thử ghép file, file lẻ, thư mục con, lọc trạng thái, cột No, sort số/bytes, search, không tính MP3/SRT vào video, rút giữa Unicode và lưu độ rộng/sort. Các test V2.3.3 giữ nguyên. Workflow chạy test trước publish.
+- Chưa có .NET SDK/Windows WPF ở môi trường này, chưa chạy test C#, build hoặc đo hiệu năng trên Windows. Phải chạy GitHub Actions và thử trên kho sao chép trước khi sử dụng chính thức.
+- Kiểm tra thủ công sau build: 7 cột đúng thứ tự; No của các phần cùng bộ giống nhau; ô thiếu trống; cột thu nhỏ không xuống dòng; kéo rộng hiện đủ; sort 2 trước 10; sort Size đúng byte; Ctrl/Shift chọn các ô; Ctrl+A theo cột; chỉ file chọn được copy/kéo; thay đổi file/thư mục cập nhật đường dẫn; đóng/mở giữ cột; chuyển trạng thái/xếp hàng như V2.3.3.
+- Kiểm tra tĩnh thực tế: parse 5 XML/XAML/csproj, đối chiếu 37 tên handler trong MainWindow, 7 cột/7 khóa sort độc lập, YAML test trước publish. So sánh từng file với ZIP V2.3.3: chỉ 13 file thay đổi/thêm theo phạm vi trên.

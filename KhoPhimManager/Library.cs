@@ -86,9 +86,9 @@ public static class Library
             try {
                 foreach(var file in Directory.EnumerateFiles(dir,"*",SafeOptions)) {
                     ct.ThrowIfCancellationRequested();var ext=Path.GetExtension(file);
-                    bool video=Extensions.Contains(ext), isMp4=ext.Equals(".mp4",StringComparison.OrdinalIgnoreCase), isSrt=ext.Equals(".srt",StringComparison.OrdinalIgnoreCase);
-                    if(!video&&!isSrt)continue;
-                    try {long length=new FileInfo(file).Length;if(video){bytes+=length;videos++;}if(isMp4)mp4.Add(file);if(isMp4||isSrt)media.Add(new LocalMedia(file,length));} catch(IOException) { } catch(UnauthorizedAccessException) { }
+                    bool video=Extensions.Contains(ext), isMp4=ext.Equals(".mp4",StringComparison.OrdinalIgnoreCase), isSrt=ext.Equals(".srt",StringComparison.OrdinalIgnoreCase), isMp3=ext.Equals(".mp3",StringComparison.OrdinalIgnoreCase);
+                    if(!video&&!isSrt&&!isMp3)continue;
+                    try {long length=new FileInfo(file).Length;if(video){bytes+=length;videos++;}if(isMp4)mp4.Add(file);if(isMp4||isSrt||isMp3)media.Add(new LocalMedia(file,length));} catch(IOException) { } catch(UnauthorizedAccessException) { }
                 }
                 foreach(var sub in Directory.EnumerateDirectories(dir,"*",SafeOptions)) dirs.Push(sub);
             } catch(IOException) { } catch(UnauthorizedAccessException) { }
