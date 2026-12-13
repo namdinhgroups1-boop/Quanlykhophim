@@ -1,6 +1,6 @@
-# Kho Phim Manager V2.3.7
+# Kho Phim Manager V2.3.8
 
-**Nền: V2.3.6.** Chỉ điều chỉnh ghép video, hàng chờ bên trái, bộ cài FFmpeg, hướng dẫn và test. Giữ nguyên phần trăm trên poster, icon, quản lý phim, đánh số, dịch và cache.
+**Nền: V2.3.7.** Chỉ điều chỉnh kiểm tra ghép Stream Copy H.264 khác độ phân giải/profile, hướng dẫn, test và số phiên bản. Giữ nguyên hàng chờ bên trái, phần trăm trên poster, FFmpeg cố định, icon, quản lý phim, đánh số, dịch và cache.
 
 ## Cài đặt FFmpeg đúng bản
 
@@ -11,16 +11,16 @@
 ## Ghép nhanh và hàng chờ
 
 - Chuột phải poster → Ghép video; tiếp tục thêm phim khác. Một job FIFO tại một thời điểm; hàng chờ không lưu qua lần đóng app. Hàng chờ, phần trăm, thanh tiến độ, tên và lỗi hiển thị ở sidebar dưới các tab; có nút hủy/bỏ chờ/thử lại. Không còn thanh tiến trình ghép dưới vùng phim. Phần trăm giữa poster vẫn giữ nguyên. Thu gọn sidebar sẽ ẩn hàng chờ bên trái.
-- Mặc định Ghép nhanh (không mã hóa): kiểm tra thông số cần thiết từng tập (tối đa 3 probe song song); bỏ điều kiện khớp toàn bộ signature. Chấp nhận khác FPS khai báo, level/tag/timebase khi có thể xử lý an toàn. Nếu khác thứ tự track/time base/tag hoặc thử ghép trực tiếp thất bại, remux các tập bằng stream copy, chuẩn hóa track video 90000, thứ tự luồng và timestamp rồi ghép. Với H.264 có decoder config khác nhưng core giống, dùng avc3 để giữ SPS/PPS trong luồng; kiểm tra giải mã đầy đủ. Không bảo đảm tất cả trình phát hỗ trợ mọi dạng avc3.
-- Các khác biệt codec, kích thước, pixel format, màu/rotation, audio config, profile hoặc số luồng thực sự không tương thích vẫn bị từ chối; thông báo nêu tên tập và trường khác nhau. Không tự chuyển sang mã hóa video/âm thanh. Nếu cần, người dùng chủ động chọn Mã hóa lại (tùy chọn) như bản trước, có thể thay đổi chất lượng và dung lượng.
-- Kiểm tra duration, codec, kích thước hình, số frame nếu MP4 khai báo đầy đủ, giới hạn dung lượng copy, không ghi đè; decode toàn bộ đầu ra nếu remux/ghép nới điều kiện hoặc bật xóa nguồn. Chỉ xóa nguồn khi kiểm tra thành công. Remux cần dung lượng tạm và có thể lâu hơn ghép thẳng; giữ nguyên MP3/SRT và ảnh. Tùy chọn xóa nguồn cũ giữ nguyên; thử trên bản sao và tắt xóa nguồn trước.
+- Mặc định Ghép nhanh (không mã hóa): kiểm tra thông số cần thiết từng tập (tối đa 3 probe song song); bỏ điều kiện khớp toàn bộ signature. Chấp nhận khác FPS khai báo, level/tag/timebase khi có thể xử lý an toàn. Nếu khác thứ tự track/time base/tag hoặc thử ghép trực tiếp thất bại, remux các tập bằng stream copy, chuẩn hóa track video 90000, thứ tự luồng và timestamp rồi ghép. Với H.264 có decoder config, width/height hoặc profile khác nhưng các điều kiện core còn lại phù hợp, thử avc3 để giữ SPS/PPS trong luồng. Nếu ghép thẳng thất bại, thử remux rồi ghép. Với kích thước thay đổi, FFprobe giải mã toàn bộ và đối chiếu các đoạn kích thước/số khung hình theo thứ tự nguồn. Không bảo đảm mọi trình phát, YouTube hoặc trình biên tập hỗ trợ MP4 avc3 thay đổi kích thước.
+- Các khác biệt codec, pixel format, màu/rotation, audio config, số luồng không tương thích hoặc kích thước/profile khác ở codec ngoài H.264 vẫn bị từ chối; thông báo nêu tên tập và trường khác nhau. Không tự chuyển sang mã hóa video/âm thanh. Nếu cần, người dùng chủ động chọn Mã hóa lại (tùy chọn) như bản trước, có thể thay đổi chất lượng và dung lượng.
+- Kiểm tra duration, codec, kích thước hình, số frame nếu MP4 khai báo đầy đủ, giới hạn dung lượng copy, không ghi đè; decode toàn bộ đầu ra nếu remux/ghép nới điều kiện hoặc bật xóa nguồn. Chỉ xóa nguồn khi kiểm tra thành công; với kích thước thay đổi mà nguồn thiếu số khung hình, giữ nguồn kể cả khi bật xóa. Remux cần dung lượng tạm và có thể lâu hơn ghép thẳng; giữ nguyên MP3/SRT và ảnh. Tùy chọn xóa nguồn cũ giữ nguyên; thử trên bản sao và tắt xóa nguồn trước.
 - Thư mục đang ghép/chờ được bảo vệ khỏi đổi tên của app; giữ logic queue, cập nhật một phim sau khi kết thúc, không thêm timer quét kho. Không khóa toàn giao diện. Khi đóng app lúc đang ghép, app hủy job và bỏ hàng chờ trước khi đóng.
 
 ## Đóng gói và kiểm thử
 
-Upload source và `.github/workflows/build.yml` như trước. Workflow tải đúng FFmpeg có checksum khớp archive được cung cấp, chạy test .NET và ghép thật trên Windows, rồi publish artifact `KhoPhimManager-v2.3.7-Windows-x64`. Chưa chạy .NET/WPF tại môi trường Linux này. Xem `KIEM-TRA.txt` để biết phạm vi và kiểm tra. 
+Upload source và `.github/workflows/build.yml` như trước. Workflow tải đúng FFmpeg có checksum khớp archive được cung cấp, chạy test .NET và ghép thật trên Windows, rồi publish artifact `KhoPhimManager-v2.3.8-Windows-x64`. Chưa chạy .NET/WPF tại môi trường Linux này. Xem `KIEM-TRA.txt` để biết phạm vi và kiểm tra. 
 
-Các mục dưới đây là ghi chú lịch sử của các bản trước; nếu có khác biệt, ưu tiên hướng dẫn V2.3.7 ở trên.
+Các mục dưới đây là ghi chú lịch sử của các bản trước; nếu có khác biệt, ưu tiên hướng dẫn V2.3.8 ở trên.
 
 ---
 

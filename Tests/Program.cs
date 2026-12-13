@@ -369,6 +369,18 @@ try {
         var remuxResult=await VideoMerge.Merge(remux237,settings235,_=>{},CancellationToken.None);
         Assert(File.Exists(remuxResult.Output)&&VideoMerge.Inputs(remux237).Length==3,"Different stream order/time base remuxes without source deletion");
         Assert(new FileInfo(remuxResult.Output).Length<=new FileInfo(Path.Combine(remux237,"1.mp4")).Length+new FileInfo(Path.Combine(remux237,"2.mp4")).Length+2L*1024*1024,"Remux output size bounded");
+        // V2.3.8: exact reported regression (1922/1920 pixels). Check both transitions,
+        // avc3 decoder configuration, frame runs, no automatic encoding and retained originals.
+        var mixed238=Directory.CreateDirectory(Path.Combine(temp,"Phim khác chiều rộng S1")).FullName;
+        await Generate(Path.Combine(mixed238,"S01E001.mp4"),"1922x1080",true);
+        await Generate(Path.Combine(mixed238,"S01E011.mp4"),"1920x1080",true);
+        File.Copy(Path.Combine(mixed238,"S01E001.mp4"),Path.Combine(mixed238,"S01E012.mp4"));
+        var mixedSources=VideoMerge.Inputs(mixed238);
+        var mixedHashes=mixedSources.Select(p=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p)))).ToArray();
+        var mixedResult=await VideoMerge.Merge(mixed238,settings235,_=>{},CancellationToken.None);
+        Assert(File.Exists(mixedResult.Output)&&VideoMerge.Inputs(mixed238).Length==4,"H264 width 1922/1920/1922 with audio joins without encoding");
+        Assert(mixedSources.Select(p=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p)))).SequenceEqual(mixedHashes),"Mixed resolution leaves all original files unchanged");
+        Assert(new FileInfo(mixedResult.Output).Length<=mixedSources.Sum(p=>new FileInfo(p).Length)+2L*1024*1024,"Mixed geometry copy output size bounded");
         var fallback=Directory.CreateDirectory(Path.Combine(temp,"X - 12. Phim khác thông số S2")).FullName;
         await Generate(Path.Combine(fallback,"1.mp4"),"160x120",true);await Generate(Path.Combine(fallback,"2.mp4"),"192x144",false);
         string subtitle=Path.Combine(fallback,"original.srt");File.WriteAllText(subtitle,"unchanged");

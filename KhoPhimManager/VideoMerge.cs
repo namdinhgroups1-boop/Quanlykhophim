@@ -26,12 +26,18 @@ public static class VideoMerge
     public static string ConcatLine(string path){if(path.Contains('\r')||path.Contains('\n'))throw new IOException("Đường dẫn không hợp lệ cho concat.");return "file '"+path.Replace('\\','/').Replace("'","'\\''")+"'";}
     sealed record Probe(double Duration,string Signature,int Width,int Height,string Fps,bool Audio,
         string[] Order,Dictionary<string,string> Video,Dictionary<string,string>? Sound,long FrameCount);
-    // Fields that cannot safely be reconciled by changing an MP4 container alone.
+    // Keep strict checks for incompatible codecs/audio/layout. AVC can carry changing SPS/PPS in-band.
     static readonly string[] VideoCore=["codec_name","width","height","pix_fmt","sample_aspect_ratio","field_order","color_range","color_space","color_transfer","color_primaries","profile","side_data_list"];
     static readonly string[] AudioCore=["codec_name","sample_rate","channels","channel_layout","sample_fmt","profile","extradata_hash","side_data_list"];
     static string? CoreDifference(Probe first,Probe next){
         if(first.Audio!=next.Audio)return "số luồng âm thanh";
-        foreach(var key in VideoCore)if(first.Video[key]!=next.Video[key])return $"video {key}: {first.Video[key]} / {next.Video[key]}";
+        bool avc=first.Video["codec_name"]=="h264"&&next.Video["codec_name"]=="h264";
+        foreach(var key in VideoCore){
+            // H.264 dimensions/profile may change between independently encoded episodes.
+            // Permit an avc3 attempt; verify every decoded frame before publication.
+            if(avc&&key is ("width" or "height" or "profile"))continue;
+            if(first.Video[key]!=next.Video[key])return $"video {key}: {first.Video[key]} / {next.Video[key]}";
+        }
         // AVC can carry parameter sets in-band (avc3); for other codecs require identical decoder configuration.
         if(first.Video["codec_name"]!="h264"&&first.Video["extradata_hash"]!=next.Video["extradata_hash"])return "video extradata_hash";
         if(first.Sound!=null&&next.Sound!=null)foreach(var key in AudioCore)if(first.Sound[key]!=next.Sound[key])return $"audio {key}: {first.Sound[key]} / {next.Sound[key]}";
@@ -41,7 +47,7 @@ public static class VideoMerge
     sealed record Source(string Path,long Length,DateTime Stamp);
     sealed record ProcessResult(int Code,string Output,string Error);
     static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
-    static async Task<ProcessResult> Run(string exe,IEnumerable<string> args,CancellationToken ct,Action<double>? progress=null,bool capture=true){
+    static async Task<ProcessResult> Run(string exe,IEnumerable<string> args,CancellationToken ct,Action<double>? progress=null,bool capture=true,Action<string>? stdoutLine=null){
         ct.ThrowIfCancellationRequested();
         var info=new ProcessStartInfo(exe){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
         foreach(var arg in args)info.ArgumentList.Add(arg);
@@ -51,6 +57,7 @@ public static class VideoMerge
         var output=new StringBuilder();var error=new StringBuilder();
         async Task Read(StreamReader reader,StringBuilder buffer,bool stdout){
             while(await reader.ReadLineAsync() is string line){
+                if(stdout)stdoutLine?.Invoke(line);
                 if(stdout&&progress!=null&&line.StartsWith("out_time_us=",StringComparison.Ordinal)&&long.TryParse(line.AsSpan(12),out long us))progress(Math.Max(0,us/1_000_000d));
                 if(!stdout||capture){if(buffer.Length>1_000_000)buffer.Remove(0,buffer.Length-500_000);buffer.AppendLine(line);}
             }
@@ -87,10 +94,45 @@ public static class VideoMerge
     static void VerifyDuration(Probe p,double expected,int count,bool audio){
         if(p.Audio!=audio||Math.Abs(p.Duration-expected)>Math.Min(Math.Max(0.15,expected*0.08),Math.Max(0.35,count*0.08+0.15)))throw new IOException($"File đầu ra không đạt kiểm tra: {p.Duration:0.00}s / {expected:0.00}s hoặc luồng tiếng không đúng.");
     }
+    static bool MixedGeometry(Probe[] inputs)=>inputs.Any(x=>x.Width!=inputs[0].Width||x.Height!=inputs[0].Height);
     static void VerifyCopyOutput(Probe output,Probe[] inputs){
         VerifyDuration(output,inputs.Sum(x=>x.Duration),inputs.Length,inputs[0].Audio);
-        if(output.Video["codec_name"]!=inputs[0].Video["codec_name"]||output.Video["width"]!=inputs[0].Video["width"]||output.Video["height"]!=inputs[0].Video["height"]||output.Sound?.GetValueOrDefault("codec_name")!=inputs[0].Sound?.GetValueOrDefault("codec_name"))throw new IOException("Codec hoặc độ phân giải đầu ra khác nguồn.");
+        bool mixed=MixedGeometry(inputs);
+        if(output.Video["codec_name"]!=inputs[0].Video["codec_name"]||
+            output.Sound?.GetValueOrDefault("codec_name")!=inputs[0].Sound?.GetValueOrDefault("codec_name"))throw new IOException("Codec đầu ra khác nguồn.");
+        if(mixed){
+            if(output.Video["codec_name"]!="h264"||output.Video["codec_tag_string"]!="avc3"||!inputs.Any(x=>x.Width==output.Width&&x.Height==output.Height))throw new IOException("MP4 không giữ được cấu hình H.264 thay đổi kích thước.");
+        }else if(output.Width!=inputs[0].Width||output.Height!=inputs[0].Height)throw new IOException("Độ phân giải đầu ra khác nguồn.");
         if(output.FrameCount>0&&inputs.All(x=>x.FrameCount>0)&&output.FrameCount!=inputs.Sum(x=>x.FrameCount))throw new IOException("Số khung hình đầu ra không bằng tổng nguồn; giữ nguyên video lẻ.");
+    }
+    // Full decode via ffprobe, streaming frame metadata instead of buffering a film's worth of JSON.
+    // Check geometry in presentation order, not just the single width/height in the MP4 header.
+    static async Task VerifyMixedFrames(string probe,string path,Probe[] inputs,CancellationToken ct,Action<double> progress){
+        var expected=new List<(int W,int H,long Count)>();var actual=new List<(int W,int H,long Count)>();
+        static void Add(List<(int W,int H,long Count)> runs,int w,int h,long count){
+            if(runs.Count>0&&runs[^1].W==w&&runs[^1].H==h){var last=runs[^1];runs[^1]=(w,h,last.Count+count);}
+            else runs.Add((w,h,count));
+        }
+        foreach(var input in inputs)Add(expected,input.Width,input.Height,input.FrameCount);
+        bool known=inputs.All(x=>x.FrameCount>0),invalid=false;long count=0,audioFrames=0,total=inputs.Sum(x=>x.FrameCount);
+        var result=await Run(probe,["-v","error","-show_frames","-show_entries","frame=media_type,width,height","-of","compact=p=0:nk=0",path],ct,capture:false,stdoutLine:line=>{
+            // No per-frame allocation of a dictionary and no retained frame list.
+            if(line.StartsWith("media_type=audio",StringComparison.Ordinal)){audioFrames++;return;}
+            if(!line.StartsWith("media_type=video",StringComparison.Ordinal))return;
+            int w=0,h=0;foreach(var item in line.Split('|')){
+                if(item.StartsWith("width=",StringComparison.Ordinal))int.TryParse(item.AsSpan(6),out w);
+                else if(item.StartsWith("height=",StringComparison.Ordinal))int.TryParse(item.AsSpan(7),out h);
+            }
+            if(w<=0||h<=0){invalid=true;return;}
+            count++;Add(actual,w,h,1);
+            // Cap memory if the decoder reports unexpected alternating sizes.
+            if(actual.Count>expected.Count){invalid=true;actual.RemoveAt(actual.Count-1);}
+            if(known&&count%25==0)progress(Math.Min(1d,(double)count/total));
+        });
+        Check(result,"Kiểm tra giải mã thay đổi độ phân giải");
+        if(!string.IsNullOrWhiteSpace(result.Error)||invalid||count==0||inputs[0].Audio&&audioFrames==0||actual.Count!=expected.Count||
+            actual.Where((x,i)=>x.W!=expected[i].W||x.H!=expected[i].H||(known&&x.Count!=expected[i].Count)).Any())
+            throw new IOException("Không xác minh được toàn bộ khung hình/âm thanh khi đổi độ phân giải; giữ nguyên nguồn."+(string.IsNullOrWhiteSpace(result.Error)?"":" "+result.Error.Trim()));
     }
     static void VerifySources(Source[] sources,string folder){
         var now=Inputs(folder);if(!now.SequenceEqual(sources.Select(x=>x.Path),StringComparer.OrdinalIgnoreCase))throw new IOException("Danh sách MP4 thay đổi trong lúc ghép. Giữ nguyên nguồn.");
@@ -126,13 +168,13 @@ public static class VideoMerge
                 lock(reportLock){inspected++;Notify($"Đang kiểm tra tập {inspected}/{paths.Length}…",10d*inspected/paths.Length);}
             });
             double duration=probes.Sum(x=>x.Duration);bool audio=probes.Any(x=>x.Audio);bool copy=opt.Mode!="encode";
-            bool relaxed=false;Probe? verifiedOutput=null;
+            bool relaxed=false;bool mixedGeometry=copy&&MixedGeometry(probes);Probe? verifiedOutput=null;
             if(copy)for(int i=1;i<probes.Length;i++){var difference=CoreDifference(probes[0],probes[i]);if(difference!=null)throw new IOException($"{Path.GetFileName(paths[i])} khác {Path.GetFileName(paths[0])}: {difference}. Không mã hóa lại; giữ nguyên nguồn.");}
             var drive=new DriveInfo(Path.GetPathRoot(folder)!);long total=sources.Sum(x=>x.Length);
             if(drive.AvailableFreeSpace<total+64L*1024*1024)throw new IOException("Không đủ dung lượng trống để ghép an toàn.");
             if(copy){
                 relaxed=probes.Any(x=>x.Signature!=probes[0].Signature);
-                bool avc3=probes[0].Video["codec_name"]=="h264"&&probes.Any(x=>x.Video["extradata_hash"]!=probes[0].Video["extradata_hash"]);
+                bool avc3=probes[0].Video["codec_name"]=="h264"&&(mixedGeometry||probes.Any(x=>x.Video["extradata_hash"]!=probes[0].Video["extradata_hash"]||x.Video["profile"]!=probes[0].Video["profile"]));
                 bool remux=probes.Any(x=>NeedsRemux(probes[0],x));
                 async Task RemuxConcat(){
                     if(new DriveInfo(Path.GetPathRoot(folder)!).AvailableFreeSpace<2d*total+128L*1024*1024)throw new IOException("Không đủ dung lượng tạm để chuẩn hóa container không mã hóa.");
@@ -149,10 +191,18 @@ public static class VideoMerge
                     }
                     await EncodeConcat(normalized,duration,45,45,avc3);
                 }
-                if(remux){relaxed=true;await RemuxConcat();}
+                async Task<Probe> VerifyCandidate(){
+                    var candidate=await Inspect(probe,temp,ct);VerifyCopyOutput(candidate,probes);
+                    if(mixedGeometry){
+                        Notify("Kiểm tra các khung hình khác độ phân giải…",92,true);
+                        await VerifyMixedFrames(probe,temp,probes,ct,f=>Notify("Kiểm tra các khung hình khác độ phân giải…",92+6*f));
+                    }
+                    return candidate;
+                }
+                if(remux){relaxed=true;await RemuxConcat();verifiedOutput=await VerifyCandidate();}
                 else{
-                    try{await EncodeConcat(paths,duration,10,80,avc3,strict:relaxed);var candidate=await Inspect(probe,temp,ct);VerifyCopyOutput(candidate,probes);verifiedOutput=candidate;}
-                    catch(IOException ex){if(File.Exists(temp))File.Delete(temp);relaxed=true;Notify("Thử chuẩn hóa container: "+ex.Message,10,true);await RemuxConcat();}
+                    try{await EncodeConcat(paths,duration,10,80,avc3,strict:relaxed);verifiedOutput=await VerifyCandidate();}
+                    catch(IOException ex){if(File.Exists(temp))File.Delete(temp);relaxed=true;Notify("Thử chuẩn hóa container: "+ex.Message,10,true);await RemuxConcat();verifiedOutput=await VerifyCandidate();}
                 }
                 if(new FileInfo(temp).Length>total+Math.Max(2L*1024*1024,total/20))throw new IOException("Dung lượng ghép vượt nguồn bất thường; giữ nguyên video lẻ.");
             }
@@ -190,7 +240,7 @@ public static class VideoMerge
             }
             Notify("Đang kiểm tra file hoàn chỉnh…",92,true);var finalProbe=verifiedOutput??await Inspect(probe,temp,ct);if(copy)VerifyCopyOutput(finalProbe,probes);else VerifyDuration(finalProbe,duration,paths.Length,audio);
             // Before deleting anything, decode the entire result, not just its header.
-            if(opt.DeleteParts||relaxed)Check(await Run(ff,["-hide_banner","-nostdin","-v","error","-xerror","-i",temp,"-map","0:v:0","-map","0:a:0?","-progress","pipe:1","-nostats","-f","null","-"],ct,s=>Notify("Đang kiểm tra toàn bộ video…",92+6*s/duration),false),"Kiểm tra giải mã");
+            if(!mixedGeometry&&(opt.DeleteParts||relaxed))Check(await Run(ff,["-hide_banner","-nostdin","-v","error","-xerror","-i",temp,"-map","0:v:0","-map","0:a:0?","-progress","pipe:1","-nostats","-f","null","-"],ct,s=>Notify("Đang kiểm tra toàn bộ video…",92+6*s/duration),false),"Kiểm tra giải mã");
             ct.ThrowIfCancellationRequested();VerifySources(sources,folder);
             // Non-overwriting atomic publication. No cancellation inside final commit.
             foreach(var h in handles)h.Dispose();handles.Clear();
@@ -198,6 +248,9 @@ public static class VideoMerge
             Library.WriteDisk(()=>{
                 VerifySources(sources,folder);File.Move(temp,output,false);
                 if(!opt.DeleteParts)return;
+                if(mixedGeometry&&probes.Any(x=>x.FrameCount<=0)){
+                    warning="Đã ghép khác độ phân giải; giữ video nguồn vì thiếu số khung hình để xác minh trước khi xóa.";return;
+                }
                 var moved=new List<(string Original,string Backup)>();preserveStage=true;
                 try{
                     foreach(var s in sources){
