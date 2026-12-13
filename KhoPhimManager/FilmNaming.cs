@@ -13,7 +13,7 @@ public static class FilmNaming
 {
     public static (int? Number,string Body) Numbered(string name)
     {
-        name=Regex.Replace(name.Trim(),@"^X\s*-\s*","",RegexOptions.IgnoreCase);
+        name=Regex.Replace(name.Trim(),@"^[XY]\s*-\s*","",RegexOptions.IgnoreCase);
         var m=Regex.Match(name.Trim(),@"^(\d+)\s*[._]\s*(.+)$");
         return m.Success&&int.TryParse(m.Groups[1].Value,out var n)&&n>0?(n,m.Groups[2].Value.Trim()):(null,name.Trim());
     }
@@ -42,7 +42,7 @@ public static class FilmNaming
         return legacy;
     }
     static string GroupBase(Film f)=>!string.IsNullOrWhiteSpace(f.OriginalTitle)?Split(f.OriginalTitle,Season(f).HasValue).Base:Split(f.Name,Season(f).HasValue).Base;
-    public static Film[] Related(Film selected,IEnumerable<Film> all)=>Groups(all.ToArray()).FirstOrDefault(g=>g.Any(f=>f.Folder.Equals(selected.Folder,StringComparison.OrdinalIgnoreCase)))??[selected];
+    public static Film[] Related(Film selected,IEnumerable<Film> all,Settings? settings=null)=>Groups(all.ToArray(),settings).FirstOrDefault(g=>g.Any(f=>f.Folder.Equals(selected.Folder,StringComparison.OrdinalIgnoreCase)))??[selected];
     public static string? Translated(Film f)=>FilmOnline.CachedTitle(f.OriginalTitle,f.Intro,f.Id);
     public static string BaseTitle(Film f,Settings s,bool queue=true)
     {
@@ -59,10 +59,14 @@ public static class FilmNaming
     public static bool HasTitle(Film f,Settings s)=>(s.Names.TryGetValue(f.Key,out var p)&&(!string.IsNullOrWhiteSpace(p.ManualTitle)||!string.IsNullOrWhiteSpace(p.QueueTitle)))||!string.IsNullOrWhiteSpace(Translated(f));
     public static string Format(int? number,string title,int? season)=>SafeName((number.HasValue?$"{number}. ":"")+title+(season.HasValue?$" S{season}":""));
     public static string Desired(Film f,Settings s){
-        var skipped=s.Status(f.Key)==2;
-        if(s.Names.TryGetValue(f.Key,out var pref)&&pref.ManualFolder&&pref.LastFolderName==f.Name&&skipped==IsSkippedName(f.Name))return f.Name;
-        if(!HasTitle(f,s)&&!skipped&&!IsSkippedName(f.Name))return f.Name;
-        return StatusName(skipped,Numbered(f.Name).Number,BaseTitle(f,s,!skipped),Season(f));
+        int status=s.Status(f);
+        var number=Numbered(f.Name).Number;
+        bool matching=(NameStatus(f.Name)??0)==status;
+        // Old done folders lack Y. Add just the marker, retaining their number and title.
+        if(!matching)return TabName(f.Name,number,status);
+        if(s.Names.TryGetValue(f.Key,out var pref)&&pref.ManualFolder&&pref.LastFolderName==f.Name)return f.Name;
+        if(!HasTitle(f,s))return f.Name;
+        return SafeName(TabPrefix(status)+Format(number,BaseTitle(f,s,status!=2),Season(f)));
     }
     // LastFolderName is the committed on-disk name, not the API translation.
     public static bool ObserveName(Film f,Settings s){
@@ -91,7 +95,7 @@ public static class FilmNaming
         if(pref==null)s.Names.TryGetValue(f.Key,out pref);
         s.Names[f.Key]=(pref??new()) with{LastFolderName=name};
     }
-    // Queue and status changes are prefix-only. Never rename unrelated films to close gaps.
+    // Legacy helpers retained for older tests; tab-aware operations below are prefix-only.
     public static string PrefixName(string existing,int? number,bool skipped=false){
         var body=Numbered(existing).Body;
         var prefix=skipped?"X - ":number.HasValue?$"{number}. ":"";
@@ -100,28 +104,48 @@ public static class FilmNaming
     public static (Film Film,string Name)[] QueuePlan(Film selected,Film[] all,Settings settings,bool remove){
         var group=QueueMembers(selected,all,settings,remove);if(group.Length==0)return [];
         var current=Numbered(selected.Name).Number;
-        int? number=remove?null:QueueNumber(group,all,selected:selected);
+        int status=settings.Status(selected);
+        int? number=remove?null:QueueNumber(group,all.Where(f=>settings.Status(f)==status),selected:selected);
         if(!remove&&current.HasValue&&number==current)return [];
         return group.Where(f=>Numbered(f.Name).Number!=number)
-            .Select(f=>(Film:f,Name:PrefixName(f.Name,number))).ToArray();
+            .Select(f=>(Film:f,Name:TabName(f.Name,number,status))).ToArray();
     }
     public static string Retitle(Film f,string title){
-        var prefix=Regex.Match(f.Name,@"^(?:X\s*-\s*)?(?:\d+\s*[._]\s*)?",RegexOptions.IgnoreCase).Value;
+        var prefix=Regex.Match(f.Name,@"^(?:[XY]\s*-\s*)?(?:\d+\s*[._]\s*)?",RegexOptions.IgnoreCase).Value;
         var suffix=Regex.Match(Numbered(f.Name).Body,@"[\s:：—–\-]+S\s*\d+\s*$",RegexOptions.IgnoreCase);
         return SafeName(prefix+title+(suffix.Success?suffix.Value:Season(f) is int n?$" S{n}":""));
     }
-    public static bool IsSkippedName(string name)=>Regex.IsMatch(name.Trim(),@"^X\s*-\s*",RegexOptions.IgnoreCase);
+    public static int? NameStatus(string name)=>Regex.IsMatch(name.Trim(),@"^X\s*-\s*",RegexOptions.IgnoreCase)?2:Regex.IsMatch(name.Trim(),@"^Y\s*-\s*",RegexOptions.IgnoreCase)?1:null;
+    public static bool IsSkippedName(string name)=>NameStatus(name)==2;
+    public static string TabPrefix(int status)=>status switch{1=>"Y - ",2=>"X - ",_=>""};
+    public static string TabName(string existing,int? number,int status)=>SafeName(TabPrefix(status)+(number.HasValue?$"{number}. ":"")+Numbered(existing).Body);
+    public static int NextNumber(IEnumerable<Film> films)=>checked(films.Select(f=>Numbered(f.Name).Number??0).DefaultIfEmpty(0).Max()+1);
+    // The destination receives one new number for all related parts; independent tab namespaces.
+    public static (Film Film,string Name)[] TransferPlan(Film selected,Film[] all,Settings settings,int target){
+        var group=Related(selected,all,settings);
+        if(group.All(f=>settings.Status(f)==target))return [];
+        var n=NextNumber(all.Where(f=>settings.Status(f)==target));
+        return group.Select(f=>(f,TabName(f.Name,n,target))).ToArray();
+    }
+    // Each step is a single numbered group. Lower numbers are filled first, so no
+    // occupied number is overwritten and unnumbered downloads remain unnumbered.
+    public static (Film Film,string Name)[][] CompactPlans(Film[] all,Settings settings,int status){
+        return all.Where(f=>settings.Status(f)==status&&Numbered(f.Name).Number.HasValue)
+            .GroupBy(f=>Numbered(f.Name).Number!.Value).OrderBy(g=>g.Key)
+            .Select((g,i)=>g.Key==i+1?Array.Empty<(Film Film,string Name)>():g.Select(f=>(f,TabName(f.Name,i+1,status))).ToArray())
+            .Where(g=>g.Length>0).ToArray();
+    }
     public static string StatusName(bool skipped,int? number,string title,int? season)=>SafeName((skipped?"X - ":"")+Format(skipped?null:number,title,season));
     public static string VideoTitle(string name)=>SafeName(Numbered(name).Body);
     // Build groups by the same original series title/ID and cached season links. No network calls.
-    public static Film[][] Groups(Film[] all){
+    public static Film[][] Groups(Film[] all,Settings? settings=null){
         int[] parent=Enumerable.Range(0,all.Length).ToArray();
         int Find(int i){while(parent[i]!=i){parent[i]=parent[parent[i]];i=parent[i];}return i;}
         void Union(int a,int b){a=Find(a);b=Find(b);if(a!=b)parent[b]=a;}
-        var numbers=new Dictionary<int,int>();var ids=new Dictionary<string,int>(StringComparer.Ordinal);var bases=new Dictionary<string,List<int>>(StringComparer.OrdinalIgnoreCase);
+        var numbers=new Dictionary<(int Tab,int Number),int>();var ids=new Dictionary<string,int>(StringComparer.Ordinal);var bases=new Dictionary<string,List<int>>(StringComparer.OrdinalIgnoreCase);
         var season=all.Select(Season).ToArray();
         for(int i=0;i<all.Length;i++){
-            var f=all[i];if(Numbered(f.Name).Number is int n){if(numbers.TryGetValue(n,out int previous))Union(i,previous);else numbers[n]=i;}if(f.Id.Length>0){if(ids.TryGetValue(f.Id,out int prev))Union(i,prev);else ids[f.Id]=i;}
+            var f=all[i];if(Numbered(f.Name).Number is int n){var slot=(settings?.Status(f)??NameStatus(f.Name)??0,n);if(numbers.TryGetValue(slot,out int previous))Union(i,previous);else numbers[slot]=i;}if(f.Id.Length>0){if(ids.TryGetValue(f.Id,out int prev))Union(i,prev);else ids[f.Id]=i;}
             var key=Split(string.IsNullOrWhiteSpace(f.OriginalTitle)?f.Name:f.OriginalTitle,season[i].HasValue).Base;
             if(key.Length>0){if(!bases.TryGetValue(key,out var members))bases[key]=members=new();members.Add(i);}
         }
@@ -145,13 +169,13 @@ public static class FilmNaming
         return result;
     }
     public static string LocalBase(Film f)=>Split(f.Name,Season(f).HasValue).Base;
-    public static (Film Film,string Name)[] SyncNamePlan(Film selected,IEnumerable<Film> all){
+    public static (Film Film,string Name)[] SyncNamePlan(Film selected,IEnumerable<Film> all,Settings? settings=null){
         var title=LocalBase(selected);
         if(string.IsNullOrWhiteSpace(title))throw new IOException("Không xác định được tên phim chuẩn.");
-        return Related(selected,all).Select(f=>{
+        return Related(selected,all,settings).Select(f=>{
             // Keep the selected folder exactly as it is; preserve the actual prefix of every part.
             if(f.Folder.Equals(selected.Folder,StringComparison.OrdinalIgnoreCase))return (Film:f,Name:f.Name);
-            var prefix=Regex.Match(f.Name,@"^(?:X\s*-\s*)?(?:\d+\s*[._]\s*)?",RegexOptions.IgnoreCase).Value;
+            var prefix=Regex.Match(f.Name,@"^(?:[XY]\s*-\s*)?(?:\d+\s*[._]\s*)?",RegexOptions.IgnoreCase).Value;
             var suffix=Regex.Match(Numbered(f.Name).Body,@"[\s:：—–\-]+S\s*\d+\s*$",RegexOptions.IgnoreCase);
             var season=Season(f);
             return (Film:f,Name:SafeName(prefix+title+(suffix.Success?suffix.Value:season.HasValue?$" S{season}":"")));
@@ -162,7 +186,7 @@ public static class FilmNaming
         int n=1;while(used.Contains(n))n=checked(n+1);return n;
     }
     public static Film[] QueueMembers(Film selected,IEnumerable<Film> all,Settings s,bool remove){
-        var eligible=Related(selected,all).Where(f=>s.Status(f.Key)!=2&&!IsSkippedName(f.Name)).ToArray();
+        var eligible=Related(selected,all,s).Where(f=>s.Status(f)==s.Status(selected)).ToArray();
         var current=Numbered(selected.Name).Number;
         // Selecting an already numbered part must not automatically add freshly downloaded parts.
         if(current.HasValue)return eligible.Where(f=>Numbered(f.Name).Number==current).ToArray();
@@ -202,7 +226,7 @@ public static class FilmNaming
             else { // Multiple episodes: preserve individual identifiers, remove matching queue prefixes.
                 var parsed=Numbered(stem);var oldNumber=Numbered(f.Name).Number;
                 target=oldNumber.HasValue&&parsed.Number==oldNumber?parsed.Body:stem;
-                if(IsSkippedName(target))target=Numbered(target).Body;
+                if(NameStatus(target).HasValue)target=Numbered(target).Body;
                 if(!oldTitle.Equals(title,StringComparison.OrdinalIgnoreCase)&&target.StartsWith(oldTitle,StringComparison.OrdinalIgnoreCase)&&target.Length>oldTitle.Length&&" -_–—.".Contains(target[oldTitle.Length]))target=title+target[oldTitle.Length..];
                 // Bare episode filenames (01, 02, ...) are deliberately left alone.
             }

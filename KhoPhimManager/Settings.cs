@@ -26,6 +26,14 @@ public sealed class Settings
     public HashSet<string> Done {get;set;}=new(StringComparer.Ordinal);
     public HashSet<string> Skipped {get;set;}=new(StringComparer.Ordinal);
     public int Status(string key)=>Done.Contains(key)?1:Skipped.Contains(key)?2:0;
+    public int Status(Film film){
+        if(FilmNaming.NameStatus(film.Name) is int marker)return marker;
+        // Removing a previously committed status marker (including recovery after a
+        // rename before settings were saved) means pending. Legacy unmarked Done
+        // still uses its saved status until the marker migration is committed.
+        if(Names.TryGetValue(film.Key,out var pref)&&pref.LastFolderName is string prior&&FilmNaming.NameStatus(prior).HasValue)return 0;
+        return Status(film.Key);
+    }
     public void SetStatus(string key,int status){Done.Remove(key);Skipped.Remove(key);if(status==1)Done.Add(key);else if(status==2)Skipped.Add(key);}
     public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KhoPhimManager");
     public static string FilePath => Path.Combine(DataDirectory,"settings.json");

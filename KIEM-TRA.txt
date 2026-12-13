@@ -1,9 +1,9 @@
-V2.3.2 — kiểm tra trước phát hành
-- Nền: ZIP V2.3.1 thực tế. Sửa mã nguồn tại chỗ.
-- Bỏ toàn bộ gọi dồn số/ConfirmPlan, không khóa cả LibraryPanel, template ListBox dùng nền theme.
-- Đổi tên prefix không đụng MP4; cập nhật trực tiếp bản ghi/cache; không quét lại toàn kho vô điều kiện.
-- Thêm dịch lại tên riêng một phần, giữ mô tả cache; đồng bộ folder/MP4 sau API thành công.
-- Test mới: giữ lỗ số, xếp lại, phần mới, trạng thái cũ, dịch title-only, bảo toàn cache mô tả.
-- Chưa chạy bộ test .NET hoặc biên dịch/kiểm thử WPF Windows tại môi trường này. Workflow sẽ chạy test trước publish.
-- Thử trên kho sao chép, sao lưu settings và cache trước khi sử dụng.
-- Kiểm tra tĩnh đã chạy: XML/XAML/csproj phân tích thành công; các handler XAML có khai báo; cân bằng ngoặc C# (kiểm tra từ vựng, không phải biên dịch); YAML và các lệnh cũ đã loại bỏ được kiểm tra.
+V2.3.3 — kiểm tra trước phát hành
+- Nền: KhoPhimManager-v2.3.2-source.zip, sửa trên mã nguồn thật.
+- Thay đổi: nhóm theo tab+số; chuyển tất cả phần liên quan; số đích max+1; dồn từng nhóm số ở tab nguồn; X/Y; thêm 2 danh sách file từ scan hiện có; multi-select, clipboard và FileDrop Copy.
+- Không đổi MP4/SRT khi đổi tiền tố/số; không ghi đè file; rollback riêng giao dịch nếu lỗi; giữ cache và giao diện hiện có.
+- Bộ Tests/Program.cs mở rộng các trường hợp độc lập số giữa tab, chuyển phần, dồn số theo từng nhóm, bảo toàn file, đọc SRT, lọc tab, tìm file, đọc prefix/migration. GitHub Actions chạy test trước publish.
+- Chưa chạy bộ test .NET, chưa biên dịch C#/WPF, chưa kiểm thử hoặc đo độ mượt trên Windows tại môi trường này.
+- Nếu dồn số gặp lỗi sau khi chuyển phim, giữ các bước đã hoàn thành, thông báo lỗi và không tự động chạy lặp. Có thể còn lỗ số.
+- Thử trên bản sao kho phim và sao lưu settings/cache trước khi sử dụng kho chính.
+- Kiểm tra tĩnh thực tế: parse 5 tệp XML/XAML/csproj; kiểm tra 37 tên handler MainWindow có khai báo; YAML workflow hợp lệ, test trước publish; không còn ConfirmPlan/LibraryPanel.IsEnabled. Đây không phải kiểm tra compile.

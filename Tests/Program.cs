@@ -217,5 +217,46 @@ try {
         }
         Assert(rolledBack&&File.Exists(Path.Combine(rollbackA.Folder,"01.mp4"))&&File.Exists(Path.Combine(rollbackB.Folder,"01.mp4")),"Locked video rolls back previous file rename without data loss");
     }
+    // V2.3.3: distinct tab namespaces, transfer every season, sequential compaction,
+    // and file inventory reuse. Fixtures are separate from the legacy tests above.
+    var t1=Make("1. Tab nguồn A S1","新分组甲第一季","23301");
+    var t2=Make("2. Tab chuyển B S1","新分组乙第一季","23302");
+    var t2b=Make("2. Tab chuyển B S2","新分组乙第二季","23303");
+    var t2c=Make("Tab chuyển B S3","新分组乙第三季","23304");
+    var t3=Make("3. Tab nguồn C S1","新分组丙第一季","23305");
+    var t3b=Make("3. Tab nguồn C S2","新分组丙第二季","23306");
+    var t4=Make("4. Tab nguồn D S1","新分组丁第一季","23307");
+    var td=Make("Y - 2. Tab đích E S1","新分组戊第一季","23308");
+    var tx=Make("X - 2. Tab loại F S1","新分组己第一季","23309");
+    var tnew=Make("Tab mới chưa số S1","新分组庚第一季","23310");
+    var tstate=new Settings();
+    Film[] tall=[t1,t2,t2b,t2c,t3,t3b,t4,td,tx,tnew];
+    Assert(FilmNaming.Numbered(td.Name).Number==2&&FilmNaming.VideoTitle(td.Name)=="Tab đích E S1"&&tstate.Status(td)==1&&tstate.Status(tx)==2,"Read Y/X markers and strip from video names");
+    Assert(FilmNaming.Related(t2,tall,tstate).Length==3,"Same number in different tabs does not join unrelated series; unnumbered related part included");
+    var transfer=FilmNaming.TransferPlan(t2,tall,tstate,1);
+    Assert(transfer.Length==3&&transfer.All(x=>x.Name.StartsWith("Y - 3. ")),"Transfer all seasons; destination maximum plus one, not first free");
+    Assert(FilmNaming.TransferPlan(td,tall,tstate,1).Length==0,"Already in destination is no-op");
+    File.WriteAllText(Path.Combine(t2.Folder,"A.SRT"),"subtitle");
+    Directory.CreateDirectory(Path.Combine(t2.Folder,"sub"));File.WriteAllText(Path.Combine(t2.Folder,"sub","B.srt"),"other subtitle");
+    var beforeMedia=Library.Read(t2.Folder,CancellationToken.None);
+    Assert(beforeMedia.Media.Length==3&&beforeMedia.Media.Count(m=>Path.GetExtension(m.FullPath).Equals(".srt",StringComparison.OrdinalIgnoreCase))==2&&beforeMedia.VideoCount==1,"Single scan records recursive MP4 and SRT without counting subtitles as videos");
+    FilmNaming.Move(transfer,skipUnchangedVideoTitles:true);
+    var movedNames=transfer.ToDictionary(x=>x.Film.Key,x=>x.Name);
+    var afterTransfer=tall.Select(f=>movedNames.TryGetValue(f.Key,out var dest)?Library.Read(Path.Combine(queueRoot,dest),CancellationToken.None):f).ToArray();
+    var moved=afterTransfer.Single(f=>f.Id==t2.Id);
+    Assert(tstate.Status(moved)==1&&moved.Media.Length==3&&moved.Media.All(m=>File.Exists(m.FullPath))&&File.Exists(Path.Combine(moved.Folder,"01.mp4")),"Prefix-only transfer preserves MP4 and SRT contents and paths");
+    Assert(Library.MediaFor(afterTransfer,tstate,".mp4","").Length==5&&Library.MediaFor(afterTransfer,tstate,".srt","").Length==0,"File tabs exclude every done/skipped part");
+    Assert(Library.MediaFor([beforeMedia],tstate,".srt","").Length==2&&Library.MediaFor([beforeMedia],tstate,".srt","A.SRT").Length==1,"Subtitle inventory selection and search");
+    var compact=FilmNaming.CompactPlans(afterTransfer,tstate,0);
+    Assert(compact.Length==2&&compact[0].Length==2&&compact[0].All(x=>x.Name.StartsWith("2. "))&&compact[1].Single().Name.StartsWith("3. "),"Compact source only in ascending group steps, leave unnumbered parts untouched");
+    foreach(var step in compact)FilmNaming.Move(step,skipUnchangedVideoTitles:true);
+    Assert(Directory.Exists(td.Folder)&&Directory.Exists(tx.Folder)&&Directory.Exists(tnew.Folder)&&File.Exists(Path.Combine(queueRoot,"2. Tab nguồn C S1","01.mp4")),"Sequential source compaction does not touch other tabs or MP4 names");
+    var skippedQueue=FilmNaming.QueuePlan(tx,[tx,td,t1],tstate,false);
+    Assert(skippedQueue.Length==1&&skippedQueue[0].Name=="X - 1. Tab loại F S1","Queue numbering in skipped tab is independent");
+    Assert(FilmNaming.Retitle(td,"Tên mới") == "Y - 2. Tên mới S1","Retitle preserves done prefix");
+    var legacyDone=Make("87. Phim hoàn thành cũ S1","旧完成第一季","23311");tstate.SetStatus(legacyDone.Key,1);
+    Assert(FilmNaming.Desired(legacyDone,tstate)=="Y - 87. Phim hoàn thành cũ S1","Legacy saved Done gets marker without renumbering");
+    tstate.Names[td.Key]=new NamePreference(LastFolderName:td.Name);tstate.SetStatus(td.Key,1);
+    Assert(tstate.Status(td with{Name="4. Tab đích E S1"})==0,"Removing a previously committed status marker restores pending");
     Console.WriteLine($"All {checks} checks passed.");
 } finally { Directory.Delete(temp,true); }

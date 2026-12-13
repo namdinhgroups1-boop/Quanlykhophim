@@ -1,3 +1,31 @@
+# Kho Phim Manager V2.3.3
+
+**Nền mã nguồn: V2.3.2.** Ưu tiên thao tác nền, dữ liệu nhất quán, không khóa toàn bộ giao diện.
+
+## Thay đổi V2.3.3 (ưu tiên hơn mọi mô tả cũ bên dưới)
+
+- Ba tab phim đánh số riêng: `23. Tên phim S4`, `Y - 23. Tên phim S4`, `X - 23. Tên phim S4`. Cùng số ở hai tab KHÔNG phải căn cứ để ghép phim. Cùng số trong cùng tab vẫn được coi là cùng bộ; thông tin gốc, ID và hậu tố phần giúp nhận diện các phần ở tab khác.
+- Nhấn Đã thực hiện / Chưa thực hiện / Không thực hiện: chuyển tất cả các phần nhận diện được của bộ phim, kể cả phần chưa đánh số. Cấp số đích lớn nhất + 1. Nếu toàn bộ bộ đã ở tab đích, không làm gì. Nếu chỉ một số phần đã ở đích, chuyển cả bộ sang số đích mới, vị trí cũ tại đích có thể trống.
+- Sau khi chuyển, chỉ dồn số các tab nguồn đã giải phóng số: xử lý một nhóm số mỗi lần trên worker, lưu sau từng nhóm, làm mới giao diện có giới hạn. Không đổi tên MP4/SRT khi chỉ đổi số hoặc trạng thái. Không hỏi xác nhận hoặc hiện hộp thoại thành công. Bỏ xếp hàng thông thường vẫn giữ lỗ số; xếp hàng dùng số trống nhỏ nhất tại tab hiện tại, phần mới nhập cùng bộ dùng số đã có trong tab.
+- Nếu một bước dồn số gặp khóa/quyền truy cập/trùng tên: dừng, hoàn tác riêng bước lỗi nếu có thể, giữ các bước đã hoàn thành và thông báo ở dòng trạng thái. Có thể còn số trống; xếp hàng sau đó có thể dùng số trống. Không có tiến trình dồn số ngầm chạy liên tục. Không tắt cưỡng bức ứng dụng lúc đang đổi tên.
+- Tương thích dữ liệu cũ: trạng thái lưu cũ vẫn được dùng nếu chưa có tiền tố. Tự bổ sung Y cho thư mục Đã thực hiện chưa có Y, theo lượt quét nền thông thường, giữ nguyên số đang có. Thư mục X cũ và phim chưa có số không được tự ý đánh số; có thể dùng Xếp hàng. Tên thư mục có X/Y được nhận diện đúng tab; nếu bỏ tiền tố đã ghi nhận trước đó bằng Explorer thì phim trở về Chưa thực hiện. Không sửa quy tắc suy luận phần S.
+- Tab **Video**: toàn bộ MP4 trong Phim chưa thực hiện, gồm thư mục con; tab **Phụ đề**: tương tự với SRT. Danh sách gồm tên, dung lượng, thư mục; tìm kiếm; chọn nhiều Ctrl/Shift, Ctrl+A, Ctrl+C để sao chép tệp vào clipboard, dán trong Explorer. Kéo thả FileDrop (Copy), nhấn đúp mở bằng ứng dụng mặc định, chuột phải sao chép/mở thư mục. Chỉ nguồn thực tế, không tạo bản sao hoặc thumbnail, không chạy ffprobe, không đọc nội dung SRT. Không phải mọi giao diện YouTube Studio/phần mềm đều nhận kéo thả nhiều tệp; ứng dụng đích quyết định. Dán trước khi đổi tên/chuyển phim vì clipboard chứa đường dẫn nguồn.
+- Tận dụng lần quét kho đang có, không thêm watcher/poll cho các tab file. Các danh sách dùng Virtualization/Recycling; chuyển tab và cuộn vẫn sử dụng được khi dồn số, nhưng các lệnh đổi tên và sử dụng file được tạm chặn trong lúc đường dẫn đang thay đổi.
+
+## Đóng gói V2.3.3
+
+1. Sao lưu kho thử và `%LOCALAPPDATA%\KhoPhimManager` (settings, cache) trước khi nâng cấp. Không chạy nhiều bản đồng thời.
+2. Giải nén mã nguồn, tải đè `KhoPhimManager`, `Tests`, README.md, KIEM-TRA.txt và `.github/workflows/build.yml` vào repository ở đúng cấp thư mục. Giữ file Assets/app.ico. Nếu upload bằng giao diện GitHub không tải được `.github`, sửa workflow bằng tay từ bản YAML kèm theo.
+3. Actions → Build Kho Phim Manager Windows → Run workflow trên commit mới. Workflow chạy bộ kiểm thử console và chỉ đóng gói nếu test/build thành công.
+4. Tải artifact `KhoPhimManager-v2.3.3-Windows-x64`, giải nén ZIP trong nếu có, chạy `KhoPhimManager.exe` ở thư mục mới. Thử chuyển tab, xếp hàng, bỏ xếp hàng, kéo thả MP4/SRT và kiểm tra file gốc trước khi sử dụng kho chính.
+
+Môi trường phát triển hiện tại không có .NET SDK/WPF Windows: chưa chạy bộ test C# hoặc build/đo hiệu năng trên Windows. Không bảo đảm xử lý được thư mục bị chương trình ngoài khóa hoặc quyền truy cập bị từ chối. Khi hạ phiên bản, bản cũ không hiểu tiền tố Y/số riêng theo tab; sao lưu cả cấu trúc tên thư mục và settings, không chỉ EXE.
+
+---
+
+# Tài liệu lịch sử V2.3.2 và trước đó
+Các quy tắc cũ về dồn số, tiền tố, tab, cách chuyển trạng thái và tên artifact trong phần lịch sử đã được thay bằng quy tắc V2.3.3 bên trên.
+
 # Kho Phim Manager V2.3.2 — thao tác trực tiếp, giữ số trống
 
 ## Thay đổi chính

@@ -6,10 +6,17 @@ using Microsoft.Win32.SafeHandles;
 
 namespace KhoPhimManager;
 
+public sealed record LocalMedia(string FullPath,long Bytes)
+{
+    public string Name=>Path.GetFileName(FullPath);
+    public string Folder=>Path.GetDirectoryName(FullPath)??"";
+    public string SizeLabel=>Library.Size(Bytes);
+}
 public sealed record CastMember(string Name, string Role, string UserId);
 public sealed record Film(string Key, string Folder, string Name, string Poster, long PosterStamp, string Id, string OriginalTitle, string Intro, int? EpisodeCount, bool? Complete, string[] Tags, CastMember[] Cast, string Rating, string MetadataFolder, string CoverUrl, int VideoCount, long Bytes, DateTime Created, DateTime Modified, string Warning)
 {
     public string[] Mp4Paths {get;init;}=[];
+    public LocalMedia[] Media {get;init;}=[];
     public string? DisplayOverride {get;init;}
     public bool GroupGap {get;init;}
     public string DisplayName => DisplayOverride??Name;
@@ -72,21 +79,23 @@ public static class Library
                 if(e.TryGetProperty("rating",out var r) && r.ValueKind!=JsonValueKind.Null) rating=r.ValueKind==JsonValueKind.String ? r.GetString()??"" : r.GetRawText();
             } else warning="Thiếu Series.json";
         } catch (Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException) { warning="Không đọc được Series.json: "+ex.Message; }
-        long bytes=0; int videos=0;var mp4=new List<string>();
+        long bytes=0; int videos=0;var mp4=new List<string>();var media=new List<LocalMedia>();
         var dirs=new Stack<string>(); dirs.Push(folder);
         while(dirs.TryPop(out var dir)) {
             ct.ThrowIfCancellationRequested();
             try {
                 foreach(var file in Directory.EnumerateFiles(dir,"*",SafeOptions)) {
-                    ct.ThrowIfCancellationRequested(); if(!Extensions.Contains(Path.GetExtension(file))) continue;
-                    try { bytes+=new FileInfo(file).Length; videos++; if(Path.GetExtension(file).Equals(".mp4",StringComparison.OrdinalIgnoreCase))mp4.Add(file); } catch(IOException) { } catch(UnauthorizedAccessException) { }
+                    ct.ThrowIfCancellationRequested();var ext=Path.GetExtension(file);
+                    bool video=Extensions.Contains(ext), isMp4=ext.Equals(".mp4",StringComparison.OrdinalIgnoreCase), isSrt=ext.Equals(".srt",StringComparison.OrdinalIgnoreCase);
+                    if(!video&&!isSrt)continue;
+                    try {long length=new FileInfo(file).Length;if(video){bytes+=length;videos++;}if(isMp4)mp4.Add(file);if(isMp4||isSrt)media.Add(new LocalMedia(file,length));} catch(IOException) { } catch(UnauthorizedAccessException) { }
                 }
                 foreach(var sub in Directory.EnumerateDirectories(dir,"*",SafeOptions)) dirs.Push(sub);
             } catch(IOException) { } catch(UnauthorizedAccessException) { }
         }
         long stamp=0; if(File.Exists(poster)) { try { stamp=File.GetLastWriteTimeUtc(poster).Ticks; } catch { } } else poster="";
         string key=Identity.Get(folder) ?? (!string.IsNullOrWhiteSpace(id) ? "series:"+id : "path:"+Path.GetFullPath(folder).ToUpperInvariant());
-        return new(key,folder,info.Name,poster,stamp,id,title,intro,episodes,complete,tags,cast,rating,metadataFolder,cover,videos,bytes,info.CreationTime,info.LastWriteTime,warning){Mp4Paths=mp4.OrderBy(x=>x,StringComparer.OrdinalIgnoreCase).ToArray()};
+        return new(key,folder,info.Name,poster,stamp,id,title,intro,episodes,complete,tags,cast,rating,metadataFolder,cover,videos,bytes,info.CreationTime,info.LastWriteTime,warning){Mp4Paths=mp4.OrderBy(x=>x,StringComparer.OrdinalIgnoreCase).ToArray(),Media=media.OrderBy(x=>x.FullPath,StringComparer.OrdinalIgnoreCase).ToArray()};
     }
     [DllImport("shlwapi.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int StrCmpLogicalW(string a,string b);
     public static int CompareName(string a,string b) { int result=OperatingSystem.IsWindows()?StrCmpLogicalW(a,b):StringComparer.CurrentCultureIgnoreCase.Compare(a,b); return result!=0?result:StringComparer.Ordinal.Compare(a,b); }
@@ -111,6 +120,19 @@ public static class Library
             result.Append(c == 'đ' ? 'd' : c == 'Đ' ? 'D' : c);
         }
         return result.ToString().Normalize(System.Text.NormalizationForm.FormC);
+    }
+
+    // Reuse the scan inventory; no additional directory walk for either file tab.
+    public static LocalMedia[] MediaFor(IEnumerable<Film> films,Settings settings,string extension,string query){
+        query=query.Trim();
+        return films.Where(f=>settings.Status(f)==0)
+            .OrderBy(f=>FilmNaming.Numbered(f.Name).Number??int.MaxValue)
+            .ThenByDescending(f=>FilmNaming.Numbered(f.Name).Number.HasValue?DateTime.MinValue:f.Created)
+            .ThenBy(f=>FilmNaming.Season(f)??0).ThenBy(f=>f.Name,StringComparer.OrdinalIgnoreCase)
+            .SelectMany(f=>f.Media.Where(m=>Path.GetExtension(m.FullPath).Equals(extension,StringComparison.OrdinalIgnoreCase)
+                &&(query.Length==0||m.Name.Contains(query,StringComparison.CurrentCultureIgnoreCase)||Matches(f,query)))
+                .OrderBy(m=>m.Name,Comparer<string>.Create(CompareName)))
+            .DistinctBy(m=>m.FullPath,StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     public static bool Matches(Film f, string text)
