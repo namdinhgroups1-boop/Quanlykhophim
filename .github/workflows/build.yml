@@ -31,11 +31,11 @@ jobs:
           Copy-Item README.md publish/HUONG-DAN.md
           Copy-Item Cai-FFmpeg.cmd,Cai-FFmpeg.ps1 publish/
           New-Item -ItemType Directory -Path dist -Force | Out-Null
-          Compress-Archive -Path publish/* -DestinationPath dist/KhoPhimManager-v2.3.6-win-x64.zip -Force
+          Compress-Archive -Path publish/* -DestinationPath dist/KhoPhimManager-v2.3.7-win-x64.zip -Force
       - name: Upload portable package
         uses: actions/upload-artifact@v4
         with:
-          name: KhoPhimManager-v2.3.6-Windows-x64
-          path: dist/KhoPhimManager-v2.3.6-win-x64.zip
+          name: KhoPhimManager-v2.3.7-Windows-x64
+          path: dist/KhoPhimManager-v2.3.7-win-x64.zip
           if-no-files-found: error
           retention-days: 14
