@@ -38,15 +38,26 @@ try {
     if (!$expected -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) { throw 'SHA256 mismatch. Nothing installed.' }
     $unpack = Join-Path $work 'unpack'
     New-Item -ItemType Directory -Path $unpack | Out-Null
+    # Native Windows tar can lose Unicode characters in absolute arguments.
+    # Use ASCII relative arguments from the working directory instead.
     $seven = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
-    if (Test-Path -LiteralPath $seven) {
-        & $seven x $archive "-o$unpack" -y | Out-Null
-    } else {
-        $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
-        if (!$tar) { throw 'Install 7-Zip or use Windows tar.exe to extract the official .7z build.' }
-        & $tar.Source -xf $archive -C $unpack
+    if (!(Test-Path -LiteralPath $seven -PathType Leaf)) {
+        $sevenCmd = Get-Command 7z.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($sevenCmd) { $seven = $sevenCmd.Source }
     }
-    if ($LASTEXITCODE -ne 0) { throw 'Extraction failed; install 7-Zip and retry.' }
+    Push-Location -LiteralPath $work
+    try {
+        if (Test-Path -LiteralPath $seven -PathType Leaf) {
+            & $seven x 'ffmpeg-full.7z' '-ounpack' -y | Out-Null
+        } else {
+            $tar = Get-Command tar.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (!$tar) { throw 'Install 7-Zip and retry.' }
+            & $tar.Source -xf 'ffmpeg-full.7z' -C 'unpack'
+        }
+        if ($LASTEXITCODE -ne 0) { throw 'Extraction failed. Install 64-bit 7-Zip or move the app to an ASCII-only path and retry.' }
+    } finally {
+        Pop-Location
+    }
     $candidates = @(Get-ChildItem -LiteralPath $unpack -Directory | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'bin\ffmpeg.exe') })
     if ($candidates.Count -ne 1) { throw 'Unexpected archive structure.' }
     Test-Ffmpeg $candidates[0].FullName

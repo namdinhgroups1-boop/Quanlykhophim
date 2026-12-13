@@ -1,3 +1,24 @@
+# Kho Phim Manager V2.3.6
+
+**Nền mã nguồn: V2.3.5.** Chỉ sửa công cụ ghép video, hàng chờ, lớp tiến trình trên poster, thiết lập liên quan và icon. Các quy tắc quản lý phim, tab Video, nhóm phim, dịch/cache và đánh số giữ nguyên.
+
+## Sử dụng ghép video
+
+- Chọn Cài đặt → Ghép video → **Ghép nhanh (không mã hóa)**. Khi nâng cấp, chế độ cũ được chuyển về copy một lần, giữ đường dẫn FFmpeg và tùy chọn xóa nguồn. Chế độ mặc định chỉ dùng stream copy: không tự động mã hóa lại khi nguồn không tương thích. Vẫn kiểm tra codec, cấu hình luồng, time base, độ phân giải, âm thanh, dữ liệu cấu hình codec và các thông tin quan trọng. Không buộc `avg_frame_rate` giống hệt vì giá trị này phụ thuộc độ dài clip. Kiểm tra tối đa 3 FFprobe đồng thời; chỉ một tác vụ ghép. Bỏ bước `faststart` (không cần đọc/ghi lại toàn bộ đầu ra để chuyển MP4 moov ra đầu); file vẫn là MP4 tiêu chuẩn, phù hợp đọc cục bộ hoặc upload. Dung lượng copy thường gần tổng nguồn; từ chối đầu ra có kích thước vượt nguồn bất thường (ngưỡng 5% hoặc 2 MiB, lấy mức lớn hơn để cho phép container overhead). Không bảo đảm tốc độ cố định trên mọi ổ đĩa.
+- Chuột phải poster → Ghép video; tiếp tục chọn nhiều poster khác để thêm hàng chờ. Tab Video cũng có menu ghép theo thư mục. Hàng chờ FIFO trong phiên chạy, không trùng đường dẫn, tự xử lý tiếp kể cả sau lỗi/hủy. Có Bỏ khỏi hàng chờ và Hủy ghép video; khi lỗi, có Ghép lại và tooltip nguyên nhân. Trạng thái chờ/tiến trình phần trăm xuất hiện giữa poster; chỉ cập nhật thành phần đang hiển thị, không nạp lại ảnh theo từng phần trăm. Thanh dưới tiếp tục hiển thị chi tiết. Hàng chờ trong RAM, không lưu qua lần đóng app; khi đóng lúc đang ghép, app hủy tác vụ đang chạy, bỏ các mục chờ và yêu cầu đóng lại sau khi hủy xong.
+- Các thư mục đang chờ hoặc đang ghép được bảo vệ khỏi thao tác đổi tên của app; nếu cần đổi tên, bỏ mục chờ hoặc hủy tác vụ trước. Không khóa toàn bộ giao diện. Sau khi mỗi tác vụ kết thúc, chỉ đọc lại thư mục phim liên quan; nếu trùng với lượt quét đang chạy hoặc đường dẫn thay đổi, dùng cơ chế quét hiện có để đồng bộ lại. Không bổ sung bộ hẹn giờ quét mới.
+- Nếu nguồn không tương thích, phần mềm báo lỗi và giữ nguyên nguồn, không tự mã hóa. Có thể chủ động chọn Mã hóa lại trong Cài đặt nếu cần, H.264/H.265 CPU/NVIDIA/Intel/AMD như cũ. Mục tiêu bitrate dựa trên dung lượng và thời lượng nguồn, dùng chung bitrate giữa các tập; bỏ mức GPU 5 Mbps cố định. Chế độ này vẫn có thể thay đổi chất lượng, kích thước/FPS, dung lượng và lâu hơn copy; không bảo đảm giữ nguyên chất lượng hoặc dung lượng. Khả năng GPU phụ thuộc driver và phần cứng.
+- **An toàn:** giữ nguyên quy tắc không ghi đè, kiểm tra nguồn và đầu ra, tên file cuối, staging/rollback. Nếu bật Xóa video lẻ, vẫn giải mã kiểm tra toàn bộ đầu ra trước khi xóa; bước này có thể mất thời gian, đặc biệt phim dài. Giữ nguyên tùy chọn đã lưu; nếu muốn thử nhanh, nên thử trên bản sao và tắt xóa nguồn. Nếu tắt xóa, các tập lẻ vẫn còn cùng video hoàn chỉnh, nên số file và tổng dung lượng thư mục tăng; dung lượng riêng của file ghép copy vẫn gần tổng nguồn. Khi có nhiều track hoặc codec không tương thích, app báo lỗi thay vì bỏ luồng. Không động đến MP3/SRT/ảnh/JSON.
+- Bộ cài FFmpeg đã tích hợp bản sửa đường dẫn tiếng Việt (giải nén bằng đối số tương đối, ưu tiên 7-Zip). Nếu đã cài FFmpeg, chọn thư mục bin hiện tại trong Cài đặt; không cần tải lại. Nếu dùng mặc định tools/ffmpeg/bin và giải nén bản app mới vào thư mục khác, có thể chép cả thư mục tools/ffmpeg từ bản đã cài hoặc chọn đường dẫn cũ. Không kèm binary trong ZIP source.
+
+## Icon và đóng gói
+
+Icon mặc định là tam giác Play cam #FF6500, nền trong suốt, ICO gồm 16/24/32/48/64/128/256. Icon tùy chỉnh cá nhân được giữ nguyên; nếu đang dùng icon riêng, vào Cài đặt → Tùy chỉnh giao diện → Biểu tượng → Khôi phục icon mặc định, lưu lại. Shortcut/Taskbar đã ghim có thể cần tạo lại hoặc bỏ ghim rồi ghim EXE mới để Windows cập nhật cache.
+
+Upload toàn bộ source và workflow `.github/workflows/build.yml` vào repository như trước. Actions chạy test C# và test ghép thật trên Windows rồi publish Artifact `KhoPhimManager-v2.3.6-Windows-x64`. Giữ bản ổn định và thử trên bản sao kho phim trước. Kiểm tra tĩnh đã qua; thử lệnh FFmpeg copy Linux thành công, chưa chạy .NET/WPF, chưa đo hiệu năng trên Windows. Xem KIEM-TRA.txt.
+
+---
+
 # Kho Phim Manager V2.3.5
 
 **Nền mã nguồn V2.3.4.** Giữ nguyên các cơ chế quản lý phim, dịch/Cache, bố cục ảnh bìa, đánh số độc lập theo tab và dồn số tuần tự của V2.3.3/V2.3.4. Chỉ sửa cách ghép hàng trong tab Video và bổ sung tác vụ ghép MP4.

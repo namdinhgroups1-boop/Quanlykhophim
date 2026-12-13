@@ -33,9 +33,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     readonly Dictionary<string,string> renameFailures=new(StringComparer.OrdinalIgnoreCase);
     int activeTab;
     bool fileDragging;
-    string? mergingFolder;
+    readonly MergeQueue mergeQueue=new();
+    readonly HashSet<Border> mergeOverlays=new();
+    readonly Dictionary<string,string> mergeErrors=new(StringComparer.OrdinalIgnoreCase);
     CancellationTokenSource? mergeCancel;
-    bool InMerge(string path)=>mergingFolder is string root&&(path.Equals(root,StringComparison.OrdinalIgnoreCase)||path.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase));
+    MergeProgress? activeMergeProgress;
+    bool InMerge(string path)=>mergeQueue.Owns(path);
+    bool ActiveInMerge(string path)=>mergeQueue.ActiveOwns(path);
     Point fileDragStart;
     LocalMedia[]? fileDragSelection;
     DataGridCellInfo? deferredMediaClick;
@@ -87,7 +91,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
     void WindowClosing(object? sender,CancelEventArgs e)
     {
-        if(mergeCancel!=null){e.Cancel=true;mergeCancel.Cancel();MergeLabel.Text="Đang hủy ghép; đóng lại sau khi tác vụ kết thúc.";return;}
+        if(mergeCancel!=null){e.Cancel=true;mergeQueue.ClearPending();mergeCancel.Cancel();UpdateMergeOverlays();MergeLabel.Text="Đang hủy ghép; đóng lại sau khi tác vụ kết thúc.";return;}
         if(mutatingNames||normalizingNames||fileDragging){e.Cancel=true;StatusText.Text="Đang cập nhật thư mục; không thể đóng giữa giao dịch.";return;}
         closing=true; translationStop.Cancel(); debounce.Stop(); layoutTimer.Stop(); poll.Stop(); sortPoll.Stop(); saveTimer.Stop(); scanCancel?.Cancel(); StopWatcher();
         settings.Maximized=full?beforeFull==WindowState.Maximized:WindowState==WindowState.Maximized;
@@ -108,7 +112,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             watcher=w;w.EnableRaisingEvents=true;
         }catch(Exception ex){StopWatcher();StatusText.Text="Theo dõi trực tiếp chưa khả dụng; sẽ quét định kỳ: "+ex.Message;}
     }
-    void WatchChange(object sender,FileSystemEventArgs e)=>Dispatcher.BeginInvoke(new Action(()=>{if(!closing&&ReferenceEquals(sender,watcher)&&!InMerge(e.FullPath))QueueScan();}));
+    void WatchChange(object sender,FileSystemEventArgs e)=>Dispatcher.BeginInvoke(new Action(()=>{if(!closing&&ReferenceEquals(sender,watcher)&&!ActiveInMerge(e.FullPath))QueueScan();}));
     void WatchRename(object sender,RenamedEventArgs e)=>Dispatcher.BeginInvoke(new Action(()=>{
         if(closing||!ReferenceEquals(sender,watcher))return;
         // Fallback for file systems without stable directory IDs and without metadata ID.
@@ -116,7 +120,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if(old!=null&&old.Key.StartsWith("path:",StringComparison.Ordinal)&&!Directory.Exists(e.OldFullPath)&&Directory.Exists(e.FullPath)){
             int status=settings.Status(old);settings.SetStatus(old.Key,0);var key="path:"+Path.GetFullPath(e.FullPath).ToUpperInvariant();settings.SetStatus(key,status);if(settings.Names.Remove(old.Key,out var pref))settings.Names[key]=pref;ScheduleSave();
         }
-        if(!InMerge(e.FullPath)||!InMerge(e.OldFullPath))QueueScan();
+        if(!ActiveInMerge(e.FullPath)||!ActiveInMerge(e.OldFullPath))QueueScan();
     }));
     void QueueScan(){if(closing)return;debounce.Stop();debounce.Start();}
     async void RequestScan()
@@ -222,7 +226,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         AddMenu(menu,"Bỏ xếp hàng",()=>QueueFilm(f,true));
         AddMenu(menu,"Đồng bộ name",()=>SyncNames(f));
         AddMenu(menu,"Dịch lại tên phim",()=>RetranslateTitle(f),!retryingTitle&&!string.IsNullOrWhiteSpace(f.OriginalTitle));
-        AddMenu(menu,"Ghép video",()=>StartMerge(f.Folder),CanStartMerge(f.Folder));menu.IsOpen=true;
+        AddMergeMenu(menu,f.Folder);menu.IsOpen=true;
     }
     // Keep the gallery enabled. Only commands that mutate folders/settings are guarded.
     async Task RunNameAction(Func<Task> action,string caption){
@@ -513,7 +517,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     bool CanUseMedia(){if(mutatingNames||normalizingNames){StatusText.Text="Đang cập nhật đường dẫn; thử lại sau khi hoàn tất.";return false;}return !closing;}
     string[] MediaPaths(LocalMedia[] items){
         var paths=items.Select(m=>m.FullPath).Distinct(StringComparer.Ordinal).ToArray();
-        if(paths.Any(InMerge))throw new IOException("File thuộc phim đang ghép; thử lại sau khi hoàn tất.");
+        if(paths.Any(ActiveInMerge))throw new IOException("File thuộc phim đang ghép; thử lại sau khi hoàn tất.");
         if(paths.Any(p=>!File.Exists(p)))throw new IOException("Một số tệp đã thay đổi hoặc không còn tồn tại. Cập nhật kho phim và chọn lại.");
         return paths;
     }
@@ -570,27 +574,81 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if(!MediaList.SelectedCells.Contains(cell))SelectMediaCell(cell);
         var menu=TextMenu(MediaList);AddMenu(menu,"Sao chép tệp",CopyMedia,MediaSelection().Length>0);
         AddMenu(menu,"Mở thư mục chứa tệp",()=>{if(CanUseMedia())OpenFolder(row.Folder);});
-        AddMenu(menu,"Ghép video",()=>StartMerge(row.Folder),CanStartMerge(row.Folder));menu.IsOpen=true;
+        AddMergeMenu(menu,row.Folder);menu.IsOpen=true;
     }
 
-    bool CanStartMerge(string folder)=>mergeCancel==null&&!mutatingNames&&!normalizingNames&&!closing&&!settingsOpen&&!recoveryRequired&&
-        films.SelectMany(f=>f.Mp4Paths).Count(p=>string.Equals(Path.GetDirectoryName(p),folder,StringComparison.OrdinalIgnoreCase))>=2;
-    async void StartMerge(string folder){
-        if(!CanStartMerge(folder))return;
-        var owner=films.FirstOrDefault(f=>folder.Equals(f.Folder,StringComparison.OrdinalIgnoreCase)||folder.StartsWith(f.Folder+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase));
-        if(owner==null)return;
-        var cts=new CancellationTokenSource();mergeCancel=cts;mergingFolder=owner.Folder;
-        var options=settings.Merge;MergePanel.Visibility=Visibility.Visible;MergeCancelButton.Visibility=Visibility.Visible;MergeCancelButton.IsEnabled=true;MergeBar.Value=0;
-        MergeLabel.Text="Chuẩn bị ghép: "+Path.GetFileName(folder);
-        var progress=new Progress<MergeProgress>(p=>{if(ReferenceEquals(mergeCancel,cts)){MergeLabel.Text=p.Text+" · "+$"{p.Percent:0}%"+" · "+Path.GetFileName(folder);MergeBar.Value=p.Percent;}});
-        try{
-            var result=await Task.Run(()=>VideoMerge.Merge(folder,options,p=>((IProgress<MergeProgress>)progress).Report(p),cts.Token));
-            MergeBar.Value=100;MergeLabel.Text=result.Warning.Length==0?"Đã ghép: "+Path.GetFileName(result.Output):result.Warning;
-        }catch(OperationCanceledException){MergeLabel.Text="Đã hủy hoặc hết thời gian kiểm tra FFmpeg; video nguồn được giữ nguyên.";MergeBar.Value=0;}
-        catch(Exception ex){MergeLabel.Text="Không ghép được: "+ex.Message;MergeBar.Value=0;}
-        finally{mergeCancel=null;mergingFolder=null;cts.Dispose();MergeCancelButton.Visibility=Visibility.Collapsed;if(!closing)QueueScan();}
+    static bool SamePath(string a,string b)=>string.Equals(a,b,StringComparison.OrdinalIgnoreCase);
+    bool CanStartMerge(string folder)=>!mergeQueue.Contains(folder)&&!mutatingNames&&!normalizingNames&&!closing&&!settingsOpen&&!recoveryRequired&&!fileDragging&&
+        films.SelectMany(f=>f.Mp4Paths).Count(p=>SamePath(Path.GetDirectoryName(p)??"",folder))>=2;
+    void AddMergeMenu(ContextMenu menu,string folder){
+        if(mergeQueue.Active is { } active&&SamePath(active.Folder,folder))AddMenu(menu,"Hủy ghép video",()=>CancelCurrentMerge(),mergeCancel is {IsCancellationRequested:false}&&MergeCancelButton.IsEnabled);
+        else if(mergeQueue.Contains(folder))AddMenu(menu,"Bỏ khỏi hàng chờ",()=>{mergeQueue.Remove(folder);UpdateMergeOverlays();});
+        else {bool failed=mergeErrors.TryGetValue(folder,out var error);AddMenu(menu,failed?"Ghép lại":"Ghép video",()=>StartMerge(folder),CanStartMerge(folder));if(failed&&menu.Items[menu.Items.Count-1] is MenuItem item)item.ToolTip=error;}
     }
-    void CancelMerge(object sender,RoutedEventArgs e){MergeCancelButton.IsEnabled=false;mergeCancel?.Cancel();MergeLabel.Text="Đang hủy ghép…";}
+    void StartMerge(string folder){
+        if(!CanStartMerge(folder))return;
+        var owner=films.FirstOrDefault(f=>SamePath(folder,f.Folder)||folder.StartsWith(f.Folder+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase));
+        if(owner==null)return;
+        // Snapshot settings per job and keep all jobs on the dispatcher-owned queue.
+        if(!mergeQueue.Enqueue(new MergeJob(folder,owner.Folder,owner.Key,settings.Merge)))return;
+        mergeErrors.Remove(folder);UpdateMergeOverlays();
+        if(mergeQueue.Active==null)PumpMergeQueue();
+    }
+    void MergeOverlayLoaded(object sender,RoutedEventArgs e){if(sender is Border b){mergeOverlays.Add(b);UpdateMergeOverlay(b);}}
+    void MergeOverlayUnloaded(object sender,RoutedEventArgs e){if(sender is Border b)mergeOverlays.Remove(b);}
+    void MergeOverlayChanged(object sender,DependencyPropertyChangedEventArgs e){if(sender is Border b)UpdateMergeOverlay(b);}
+    void UpdateMergeOverlays(){foreach(var b in mergeOverlays.ToArray())UpdateMergeOverlay(b);}
+    void UpdateMergeOverlay(Border b){
+        if(b.Child is not Viewbox {Child:TextBlock text}||b.DataContext is not Film f){b.Visibility=Visibility.Collapsed;return;}
+        string label="";Brush brush=Brushes.White;int position=mergeQueue.PositionForOwner(f.Folder);
+        if(mergeQueue.Active is { } active&&SamePath(active.OwnerFolder,f.Folder)){
+            label=mergeCancel?.IsCancellationRequested==true?"Đang hủy":$"{activeMergeProgress?.Percent??0:0}%\nĐang ghép";
+        }else if(position>0){label=$"Đang chờ\n#{position}";brush=Brushes.Gold;}
+        else if(mergeErrors.Keys.Any(path=>SamePath(path,f.Folder)||path.StartsWith(f.Folder+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))){label="Lỗi ghép";brush=Brushes.Salmon;}
+        if(label.Length==0){b.Visibility=Visibility.Collapsed;return;}
+        if(text.Text!=label)text.Text=label;
+        text.Foreground=brush;b.Visibility=Visibility.Visible;
+    }
+    async Task RefreshMergedFilm(MergeJob job){
+        // Wait for a scan already in flight; it might have captured the pre-merge inventory.
+        var running=scanIdle?.Task;if(running!=null)await running;
+        if(closing||mutatingNames||scanning){QueueScan();return;}
+        try{
+            var updated=await Task.Run(()=>Library.ReadDisk(()=>Library.Read(job.OwnerFolder,CancellationToken.None)));
+            if(closing||mutatingNames||scanning){QueueScan();return;}
+            int index=Array.FindIndex(films,f=>SamePath(f.Folder,job.OwnerFolder)&&f.Key==job.OwnerKey);
+            if(index<0||updated.Key!=job.OwnerKey){QueueScan();return;}
+            var copy=films.ToArray();copy[index]=updated;films=copy;Rebuild(true);
+        }catch(Exception){if(!closing)QueueScan();}
+    }
+    async void PumpMergeQueue(){
+        while(!closing&&mergeQueue.Take() is MergeJob job){
+            using var cts=new CancellationTokenSource();mergeCancel=cts;activeMergeProgress=new("Chuẩn bị ghép",0);
+            MergePanel.Visibility=Visibility.Visible;MergeCancelButton.Visibility=Visibility.Visible;MergeCancelButton.IsEnabled=true;MergeBar.Value=0;
+            MergeLabel.Text="Chuẩn bị ghép: "+Path.GetFileName(job.Folder);UpdateMergeOverlays();
+            bool acceptProgress=true;
+            var progress=new Progress<MergeProgress>(p=>{if(acceptProgress&&ReferenceEquals(mergeCancel,cts)&&!cts.IsCancellationRequested){activeMergeProgress=p;MergeLabel.Text=p.Text+" · "+$"{p.Percent:0}%"+" · "+Path.GetFileName(job.Folder)+$" · Chờ {mergeQueue.Pending.Count}";MergeBar.Value=p.Percent;UpdateMergeOverlays();}});
+            try{
+                var result=await Task.Run(async ()=>{
+                    // Never process a replacement folder under the old queue entry.
+                    var currentKey=Library.ReadDisk(()=>Identity.Get(job.OwnerFolder)??Library.Read(job.OwnerFolder,cts.Token).Key);
+                    if(currentKey!=job.OwnerKey)throw new IOException("Thư mục phim đã thay đổi; thêm lại vào hàng chờ.");
+                    return await VideoMerge.Merge(job.Folder,job.Options,p=>((IProgress<MergeProgress>)progress).Report(p),cts.Token);
+                },cts.Token);
+                acceptProgress=false;MergeCancelButton.IsEnabled=false;MergeBar.Value=100;activeMergeProgress=new("Đã ghép xong",100);UpdateMergeOverlays();MergeLabel.Text=result.Warning.Length==0?"Đã ghép: "+Path.GetFileName(result.Output):result.Warning;
+                mergeErrors.Remove(job.Folder);
+            }catch(OperationCanceledException){acceptProgress=false;MergeLabel.Text="Đã hủy hoặc hết thời gian kiểm tra FFmpeg; video nguồn được giữ nguyên.";MergeBar.Value=0;if(!cts.IsCancellationRequested)mergeErrors[job.Folder]=MergeLabel.Text;}
+            catch(Exception ex){acceptProgress=false;MergeLabel.Text="Không ghép được: "+ex.Message;MergeBar.Value=0;mergeErrors[job.Folder]=ex.Message;}
+            finally{
+                // Keep the owner reserved until its local inventory has been updated.
+                MergeCancelButton.IsEnabled=false;
+                await RefreshMergedFilm(job);
+                mergeCancel=null;activeMergeProgress=null;mergeQueue.Complete();MergeCancelButton.Visibility=Visibility.Collapsed;UpdateMergeOverlays();
+            }
+        }
+    }
+    void CancelCurrentMerge(){if(mergeCancel==null||!MergeCancelButton.IsEnabled)return;MergeCancelButton.IsEnabled=false;mergeCancel.Cancel();MergeLabel.Text="Đang hủy ghép…";UpdateMergeOverlays();}
+    void CancelMerge(object sender,RoutedEventArgs e)=>CancelCurrentMerge();
 
     void ApplyAppearance(){
         settings.Look.Normalize(); var a=settings.Look;

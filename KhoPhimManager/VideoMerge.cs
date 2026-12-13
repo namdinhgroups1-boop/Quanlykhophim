@@ -55,7 +55,7 @@ public static class VideoMerge
         if(video.Length!=1||audio.Length>1||streams.Length!=video.Length+audio.Length)throw new IOException("Chỉ ghép MP4 có một luồng hình và tối đa một luồng tiếng: "+Path.GetFileName(path));
         if(video[0].TryGetProperty("disposition",out var disp)&&Get(disp,"attached_pic")=="1")throw new IOException("File không có video chuyển động: "+path);
         if(!double.TryParse(Get(doc.RootElement.GetProperty("format"),"duration"),NumberStyles.Float,Inv,out double duration)||!double.IsFinite(duration)||duration<=0)throw new IOException("Không xác định được thời lượng: "+path);
-        string[] keys=["codec_type","codec_name","codec_tag_string","profile","level","width","height","pix_fmt","sample_aspect_ratio","field_order","color_range","color_space","color_transfer","color_primaries","r_frame_rate","avg_frame_rate","time_base","sample_fmt","sample_rate","channels","channel_layout","extradata_hash","side_data_list"];
+        string[] keys=["codec_type","codec_name","codec_tag_string","profile","level","width","height","pix_fmt","sample_aspect_ratio","field_order","color_range","color_space","color_transfer","color_primaries","r_frame_rate","time_base","sample_fmt","sample_rate","channels","channel_layout","extradata_hash","side_data_list"];
         string signature=string.Join(";",streams.Select(s=>string.Join("|",keys.Select(k=>Get(s,k)))));
         int width=video[0].GetProperty("width").GetInt32(),height=video[0].GetProperty("height").GetInt32();
         string fps=Get(video[0],"avg_frame_rate");var pieces=fps.Split('/');if(pieces.Length!=2||!double.TryParse(pieces[0],NumberStyles.Float,Inv,out double n)||!double.TryParse(pieces[1],NumberStyles.Float,Inv,out double d)||d<=0||n/d<1||n/d>120)fps="30";
@@ -82,36 +82,48 @@ public static class VideoMerge
         var sources=paths.Select(p=>{var i=new FileInfo(p);return new Source(p,i.Length,i.LastWriteTimeUtc);}).ToArray();
         string stage=Path.Combine(folder,".kpm-merge-"+Guid.NewGuid().ToString("N")),temp=Path.Combine(stage,"output.tmp"),list=Path.Combine(stage,"concat.txt");
         var handles=new List<FileStream>();bool preserveStage=false;long lastReport=0;
-        void Notify(string text,double percent,bool force=false){long now=Environment.TickCount64;if(force||now-lastReport>=250){lastReport=now;report(new(text,Math.Clamp(percent,0,100)));}}
+        void Notify(string text,double percent,bool force=false){long now=Environment.TickCount64;if(force||now-lastReport>=250){lastReport=now;report(new(text,Math.Clamp(percent,0,text=="Đã ghép xong"?100:99)));}}
         async Task EncodeConcat(string[] files,double duration,double start,double span){
             File.WriteAllLines(list,new[]{"ffconcat version 1.0"}.Concat(files.Select(ConcatLine)),new UTF8Encoding(false));
-            var result=await Run(ff,["-hide_banner","-nostdin","-loglevel","error","-n","-f","concat","-safe","0","-i",list,"-map","0:v:0","-map","0:a:0?","-c","copy","-movflags","+faststart","-progress","pipe:1","-nostats","-f","mp4",temp],ct,s=>Notify("Đang ghép video…",start+span*s/duration),false);Check(result,"Ghép video");if(!string.IsNullOrWhiteSpace(result.Error))throw new IOException("FFmpeg báo lỗi trong lúc ghép: "+result.Error.Trim());
+            var result=await Run(ff,["-hide_banner","-nostdin","-loglevel","error","-n","-f","concat","-safe","0","-i",list,"-map","0:v:0","-map","0:a:0?","-c","copy","-progress","pipe:1","-nostats","-f","mp4",temp],ct,s=>Notify("Đang ghép video…",start+span*s/duration),false);Check(result,"Ghép video");if(!string.IsNullOrWhiteSpace(result.Error))throw new IOException("FFmpeg báo lỗi trong lúc ghép: "+result.Error.Trim());
         }
         try{
             foreach(var s in sources)handles.Add(new FileStream(s.Path,FileMode.Open,FileAccess.Read,FileShare.Read));
             VerifySources(sources,folder);Directory.CreateDirectory(stage);
-            var probes=new List<Probe>();for(int i=0;i<paths.Length;i++){Notify($"Đang kiểm tra tập {i+1}/{paths.Length}…",10d*i/paths.Length);probes.Add(await Inspect(probe,paths[i],ct));}
+            // A small bounded probe pool avoids one process-start delay per episode in series with hundreds of files.
+            // Retain per-file validation; do not guess compatibility from the first clip.
+            var probes=new Probe[paths.Length];int inspected=0;var reportLock=new object();
+            await Parallel.ForEachAsync(Enumerable.Range(0,paths.Length),new ParallelOptions{MaxDegreeOfParallelism=3,CancellationToken=ct},async (i,token)=>{
+                probes[i]=await Inspect(probe,paths[i],token);
+                lock(reportLock){inspected++;Notify($"Đang kiểm tra tập {inspected}/{paths.Length}…",10d*inspected/paths.Length);}
+            });
             double duration=probes.Sum(x=>x.Duration);bool audio=probes.Any(x=>x.Audio);bool copy=opt.Mode!="encode"&&probes.All(x=>x.Signature==probes[0].Signature);
             var drive=new DriveInfo(Path.GetPathRoot(folder)!);long total=sources.Sum(x=>x.Length);
             if(drive.AvailableFreeSpace<total+64L*1024*1024)throw new IOException("Không đủ dung lượng trống để ghép an toàn.");
+            if(opt.Mode!="encode"&&!copy)throw new IOException("Các tập khác thông số codec/luồng. Ghép nhanh không mã hóa lại; giữ nguyên nguồn. Chỉ chọn mã hóa lại trong Cài đặt nếu thực sự cần.");
             if(copy){
-                try{await EncodeConcat(paths,duration,10,80);VerifyDuration(await Inspect(probe,temp,ct),duration,paths.Length,audio);}
-                catch(Exception ex) when(ex is IOException or JsonException){if(File.Exists(temp))File.Delete(temp);copy=false;Notify("Ghép nhanh không tương thích; chuyển sang mã hóa…",10,true);}
+                await EncodeConcat(paths,duration,10,82);
+                // Allow normal MP4 container overhead, but never publish unexpectedly inflated output in copy mode.
+                if(new FileInfo(temp).Length>total+Math.Max(2L*1024*1024,total/20))throw new IOException("Dung lượng ghép vượt nguồn bất thường; giữ nguyên video lẻ.");
             }
             if(!copy){
                 if(drive.AvailableFreeSpace<2d*total+128L*1024*1024)throw new IOException("Không đủ dung lượng dự phòng cho mã hóa và ghép.");
                 string selectedEncoder=await ChooseEncoder(ff,opt,ct);int w=Math.Max(2,probes[0].Width/2*2),h=Math.Max(2,probes[0].Height/2*2);string fps=probes[0].Fps;
                 var normalized=new string[paths.Length];
+                // Shared target across segments keeps encoder configuration consistent for concat.
+                long sourceRate=(long)Math.Clamp(total*8d/duration,80_000,200_000_000);
+                long audioRate=audio?Math.Clamp(sourceRate/10,32_000,128_000):0;
+                long videoRate=Math.Max(48_000,sourceRate-audioRate);
                 async Task Normalize(string encoder){double elapsed=0;
                 for(int i=0;i<paths.Length;i++){
                     ct.ThrowIfCancellationRequested();var p=probes[i];string part=Path.Combine(stage,$"part-{i:D6}.tmp");normalized[i]=part;
-                    var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error","-xerror","-n","-threads","2","-filter_threads","2","-i",paths[i]};
+                    var args=new List<string>{"-hide_banner","-nostdin","-loglevel","error","-xerror","-n","-i",paths[i]};
                     if(audio&&!p.Audio)args.AddRange(["-f","lavfi","-i","anullsrc=r=48000:cl=stereo"]);
-                    args.AddRange(["-map","0:v:0","-vf",$"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p","-c:v",encoder,"-pix_fmt","yuv420p","-threads","2"]);
-                    if(encoder is "libx264" or "libx265")args.AddRange(["-preset","fast","-crf","20"]);
-                    else args.AddRange(["-b:v","5M","-maxrate","8M","-bufsize","10M"]);
-                    if(encoder=="libx265")args.AddRange(["-x265-params","pools=2:frame-threads=2"]);
-                    if(audio)args.AddRange(["-map",p.Audio?"0:a:0":"1:a:0","-af","aresample=48000,apad","-c:a","aac","-b:a","160k","-ar","48000","-ac","2"]);else args.Add("-an");
+                    args.AddRange(["-map","0:v:0","-vf",$"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p","-c:v",encoder,"-pix_fmt","yuv420p"]);
+                    // Explicit encode only: target source-average bitrate instead of a fixed 5 Mbps.
+                    if(encoder is "libx264" or "libx265")args.AddRange(["-preset","fast"]);
+                    args.AddRange(["-b:v",videoRate.ToString(Inv),"-maxrate",(videoRate*3/2).ToString(Inv),"-bufsize",(videoRate*2).ToString(Inv)]);
+                    if(audio)args.AddRange(["-map",p.Audio?"0:a:0":"1:a:0","-af","aresample=48000,apad","-c:a","aac","-b:a",audioRate.ToString(Inv),"-ar","48000","-ac","2"]);else args.Add("-an");
                     args.AddRange(["-t",p.Duration.ToString("0.######",Inv),"-progress","pipe:1","-nostats","-f","mp4",part]);
                     double before=elapsed;int index=i;Check(await Run(ff,args,ct,s=>Notify($"Mã hóa {index+1}/{paths.Length} ({encoder})…",10+70*(before+Math.Min(s,p.Duration))/duration),false),"Mã hóa "+Path.GetFileName(paths[i]));elapsed+=p.Duration;
                     VerifyDuration(await Inspect(probe,part,ct),p.Duration,1,audio);
@@ -128,7 +140,7 @@ public static class VideoMerge
             }
             Notify("Đang kiểm tra file hoàn chỉnh…",92,true);VerifyDuration(await Inspect(probe,temp,ct),duration,paths.Length,audio);
             // Before deleting anything, decode the entire result, not just its header.
-            if(opt.DeleteParts)Check(await Run(ff,["-hide_banner","-nostdin","-v","error","-xerror","-i",temp,"-map","0:v:0","-map","0:a:0?","-threads","2","-progress","pipe:1","-nostats","-f","null","-"],ct,s=>Notify("Đang kiểm tra toàn bộ video…",92+6*s/duration),false),"Kiểm tra giải mã");
+            if(opt.DeleteParts)Check(await Run(ff,["-hide_banner","-nostdin","-v","error","-xerror","-i",temp,"-map","0:v:0","-map","0:a:0?","-progress","pipe:1","-nostats","-f","null","-"],ct,s=>Notify("Đang kiểm tra toàn bộ video…",92+6*s/duration),false),"Kiểm tra giải mã");
             ct.ThrowIfCancellationRequested();VerifySources(sources,folder);
             // Non-overwriting atomic publication. No cancellation inside final commit.
             foreach(var h in handles)h.Dispose();handles.Clear();

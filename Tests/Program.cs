@@ -320,6 +320,20 @@ try {
     Assert(VideoMerge.ConcatLine(@"E:\Kho phim\it's 2.mp4")=="file 'E:/Kho phim/it'\\''s 2.mp4'","Concat escapes apostrophes and Windows separators");
     Assert(VideoMerge.Encoders("hevc").Contains("hevc_qsv")&&VideoMerge.Encoders("h264").Contains("h264_amf"),"Both codecs support CPU and GPU selection");
     Assert(!new Settings().Merge.DeleteParts,"Original files are kept by default");
+    var mergeQueue236=new MergeQueue();
+    var a236=new MergeJob(Path.Combine(temp,"A"),Path.Combine(temp,"A"),"a",new MergeOptions());
+    var b236=new MergeJob(Path.Combine(temp,"B"),Path.Combine(temp,"B"),"b",new MergeOptions());
+    var c236=new MergeJob(Path.Combine(temp,"C"),Path.Combine(temp,"C"),"c",new MergeOptions());
+    Assert(mergeQueue236.Enqueue(a236)&&!mergeQueue236.Enqueue(a236 with{Folder=a236.Folder.ToUpperInvariant()}),"Queue prevents duplicate case-insensitive paths");
+    Assert(mergeQueue236.Take()==a236&&mergeQueue236.Take()==null,"Only one active merge");
+    Assert(mergeQueue236.Enqueue(b236)&&mergeQueue236.Enqueue(c236)&&mergeQueue236.PositionForOwner(c236.OwnerFolder)==2,"Queue accepts new jobs during merge and tracks position");
+    Assert(mergeQueue236.Owns(Path.Combine(b236.OwnerFolder,"1.mp4"))&&!mergeQueue236.ActiveOwns(b236.Folder),"Queued folders reserved from rename without suppressing watcher");
+    Assert(mergeQueue236.Remove(b236.Folder)&&!mergeQueue236.Contains(b236.Folder)&&mergeQueue236.PositionForOwner(c236.OwnerFolder)==1,"Remove waiting item and update positions");
+    mergeQueue236.Complete();Assert(mergeQueue236.Take()==c236,"Next job automatically available after completion");
+    mergeQueue236.Complete();Assert(mergeQueue236.Take()==null,"Queue drained");
+    string legacyMerge=Path.Combine(temp,"legacyMerge236.json");File.WriteAllText(legacyMerge,"{\"Merge\":{\"Mode\":\"encode\",\"DeleteParts\":true}}");
+    var migratedMerge=Settings.Load(legacyMerge);Assert(migratedMerge.Merge.Mode=="copy"&&migratedMerge.Merge.DeleteParts,"Upgrade defaults to strict stream copy, preserves cleanup option");
+    migratedMerge.Merge=migratedMerge.Merge with{Mode="encode"};migratedMerge.Save(legacyMerge);Assert(Settings.Load(legacyMerge).Merge.Mode=="encode","Explicit encoding mode saved after migration");
     // Real-process integration test, enabled by the Windows workflow after installing verified GPL tools.
     if(args.Length==2&&args[0]=="--ffmpeg"){
         var tools=VideoMerge.Tools(args[1]);
@@ -340,14 +354,19 @@ try {
         var settings235=new MergeOptions(ToolFolder:args[1],Encoder:"cpu");
         var quickResult=await VideoMerge.Merge(quick,settings235,_=>{},CancellationToken.None);
         Assert(File.Exists(quickResult.Output)&&VideoMerge.Inputs(quick).Length==4,"Real FFmpeg stream-copy output; keep sources");
-        long resultSize=new FileInfo(quickResult.Output).Length;rejected=false;
+        long resultSize=new FileInfo(quickResult.Output).Length;
+        long originalSize=new[]{"1.mp4","2.mp4","10.mp4"}.Sum(n=>new FileInfo(Path.Combine(quick,n)).Length);
+        Assert(resultSize<=originalSize+Math.Max(2L*1024*1024,originalSize/20),"Copy output stays near source size");
+        rejected=false;
         try{await VideoMerge.Merge(quick,settings235,_=>{},CancellationToken.None);}catch(IOException){rejected=true;}
         Assert(rejected&&new FileInfo(quickResult.Output).Length==resultSize&&VideoMerge.Inputs(quick).Length==4,"Refuse existing target, preserve all files");
         var fallback=Directory.CreateDirectory(Path.Combine(temp,"X - 12. Phim khác thông số S2")).FullName;
         await Generate(Path.Combine(fallback,"1.mp4"),"160x120",true);await Generate(Path.Combine(fallback,"2.mp4"),"192x144",false);
         string subtitle=Path.Combine(fallback,"original.srt");File.WriteAllText(subtitle,"unchanged");
-        var converted=await VideoMerge.Merge(fallback,settings235 with{DeleteParts=true},_=>{},CancellationToken.None);
-        Assert(File.Exists(converted.Output)&&VideoMerge.Inputs(fallback).Length==1&&File.ReadAllText(subtitle)=="unchanged"&&converted.Warning=="","Real CPU fallback with mismatched resolution and audio, verified cleanup only");
+        rejected=false;try{await VideoMerge.Merge(fallback,settings235 with{DeleteParts=true},_=>{},CancellationToken.None);}catch(IOException){rejected=true;}
+        Assert(rejected&&!File.Exists(VideoMerge.OutputPath(fallback))&&VideoMerge.Inputs(fallback).Length==2,"Strict copy never silently encodes incompatible sources or deletes them");
+        var converted=await VideoMerge.Merge(fallback,settings235 with{Mode="encode",DeleteParts=true},_=>{},CancellationToken.None);
+        Assert(File.Exists(converted.Output)&&VideoMerge.Inputs(fallback).Length==1&&File.ReadAllText(subtitle)=="unchanged"&&converted.Warning=="","Explicit CPU encoding with mismatched resolution and audio, verified cleanup only");
         var hevc235=Directory.CreateDirectory(Path.Combine(temp,"H265 test S1")).FullName;
         await Generate(Path.Combine(hevc235,"1.mp4"),"160x120",true);await Generate(Path.Combine(hevc235,"2.mp4"),"192x144",false);
         var hevcResult=await VideoMerge.Merge(hevc235,settings235 with{Codec="hevc",Mode="encode",DeleteParts=true},_=>{},CancellationToken.None);
