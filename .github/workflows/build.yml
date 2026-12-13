@@ -8,7 +8,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -16,8 +16,12 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Test library and settings
-        run: dotnet run --project Tests/Tests.csproj --configuration Release
+      - name: Install and verify GPL FFmpeg for integration tests
+        shell: pwsh
+        run: ./Cai-FFmpeg.ps1 -InstallDir "$env:RUNNER_TEMP/kpm-ffmpeg"
+      - name: Test library, file grouping and real FFmpeg merge
+        shell: pwsh
+        run: dotnet run --project Tests/Tests.csproj --configuration Release -- --ffmpeg "$env:RUNNER_TEMP/kpm-ffmpeg/bin"
       - name: Build self-contained portable app
         run: dotnet publish KhoPhimManager/KhoPhimManager.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=false -p:PublishTrimmed=false -p:DebugType=None --output publish
       - name: Verify executable and package
@@ -25,12 +29,13 @@ jobs:
         run: |
           if (!(Test-Path 'publish/KhoPhimManager.exe')) { throw 'Missing executable' }
           Copy-Item README.md publish/HUONG-DAN.md
+          Copy-Item Cai-FFmpeg.cmd,Cai-FFmpeg.ps1 publish/
           New-Item -ItemType Directory -Path dist -Force | Out-Null
-          Compress-Archive -Path publish/* -DestinationPath dist/KhoPhimManager-v2.3.3-win-x64.zip -Force
+          Compress-Archive -Path publish/* -DestinationPath dist/KhoPhimManager-v2.3.5-win-x64.zip -Force
       - name: Upload portable package
         uses: actions/upload-artifact@v4
         with:
-          name: KhoPhimManager-v2.3.3-Windows-x64
-          path: dist/KhoPhimManager-v2.3.3-win-x64.zip
+          name: KhoPhimManager-v2.3.5-Windows-x64
+          path: dist/KhoPhimManager-v2.3.5-win-x64.zip
           if-no-files-found: error
           retention-days: 14
