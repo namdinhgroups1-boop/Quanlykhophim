@@ -68,12 +68,32 @@
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <StackPanel>
         <TextBlock Text="KHO PHIM" FontWeight="Bold" FontSize="22" Foreground="{DynamicResource Accent}" Margin="12,10,0,4"/>
-        <TextBlock Text="MANAGER  /  V2.3.6" Foreground="{StaticResource Muted}" FontSize="11" Margin="12,0,0,24"/>
+        <TextBlock Text="MANAGER  /  V2.3.7" Foreground="{StaticResource Muted}" FontSize="11" Margin="12,0,0,24"/>
         <Button x:Name="UndoneTab" Click="ShowUndone" Margin="0,0,0,8" HorizontalContentAlignment="Left"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="◷  Phim chưa thực hiện" FontSize="{Binding DataContext.TitleSize,RelativeSource={RelativeSource AncestorType=Window}}" FontWeight="Normal"/><TextBlock x:Name="UndoneCount" Grid.Column="1" Text="0" Foreground="{DynamicResource Accent}"/></Grid></Button>
         <Button x:Name="DoneTab" Click="ShowDone" Margin="0,0,0,8"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="✓  Phim đã thực hiện" FontSize="{Binding DataContext.TitleSize,RelativeSource={RelativeSource AncestorType=Window}}" FontWeight="Normal"/><TextBlock x:Name="DoneCount" Grid.Column="1" Text="0" Foreground="#9BE1AD"/></Grid></Button>
         <Button x:Name="SkippedTab" Click="ShowSkipped" Margin="0,0,0,8"><Grid Width="{Binding TabWidth}"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="⊘  Phim không thực hiện" FontSize="{Binding DataContext.TitleSize,RelativeSource={RelativeSource AncestorType=Window}}" FontWeight="Normal"/><TextBlock x:Name="SkippedCount" Grid.Column="1" Text="0" Foreground="#E78787"/></Grid></Button>
         <Button x:Name="VideoTab" Click="ShowVideos" Margin="0,0,0,8" FontSize="{Binding TitleSize}" FontWeight="Normal" Content="▷  Video"/>
       </StackPanel>
+      <Grid Grid.Row="1" Margin="4,6,4,10">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,8"><TextBlock x:Name="MergeQueueCount" DockPanel.Dock="Right" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Text="0"/><TextBlock Text="HÀNG CHỜ GHÉP VIDEO" FontSize="11" FontWeight="SemiBold"/></DockPanel>
+        <Border x:Name="MergePanel" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource Panel}" CornerRadius="6" Padding="6" Margin="0,0,0,5">
+          <StackPanel>
+            <DockPanel><Button x:Name="MergeCancelButton" DockPanel.Dock="Right" Content="×" ToolTip="Hủy ghép" Click="CancelMerge" Padding="5,0" MinWidth="24" Margin="4,0,0,0"/><TextBlock x:Name="MergeTitle" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" VerticalAlignment="Center"/></DockPanel>
+            <DockPanel Margin="0,5,0,4"><TextBlock x:Name="MergePercent" DockPanel.Dock="Right" FontSize="11" Text="0%" Margin="6,0,0,0"/><ProgressBar x:Name="MergeBar" Height="5" Minimum="0" Maximum="100" VerticalAlignment="Center" Foreground="{DynamicResource Accent}" Background="#554A43"/></DockPanel>
+            <TextBlock x:Name="MergeLabel" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+          </StackPanel>
+        </Border>
+        <ListBox x:Name="MergeWaitingList" Grid.Row="2" Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+          <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0,0,0,4"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
+          <ListBox.ItemTemplate><DataTemplate><Border Background="{DynamicResource Panel}" CornerRadius="6" Padding="6"><StackPanel>
+            <DockPanel><Button DockPanel.Dock="Right" Content="×" Click="RemoveMergeRow" ToolTip="Bỏ khỏi danh sách" Padding="5,0" MinWidth="24" Margin="4,0,0,0"/><TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder}" VerticalAlignment="Center"/></DockPanel>
+            <DockPanel Margin="0,5,0,4"><TextBlock DockPanel.Dock="Right" FontSize="11" Text="0%" Margin="6,0,0,0"/><ProgressBar Height="4" Value="0" Background="#554A43" VerticalAlignment="Center"/></DockPanel>
+            <DockPanel><Button DockPanel.Dock="Right" Content="Thử lại" Click="RetryMergeRow" Visibility="{Binding RetryVisibility}" FontSize="10" Padding="4,0"/><TextBlock Text="{Binding Status}" Foreground="{Binding Color}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}"/></DockPanel>
+          </StackPanel></Border></DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock x:Name="MergeNotice" Grid.Row="3" FontSize="11" Foreground="#E78787" TextWrapping="Wrap" MaxHeight="45" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+      </Grid>
       <StackPanel Grid.Row="2" Margin="8,0,8,8">
         <TextBlock x:Name="DiskText" Text="Dung lượng ổ đĩa" Foreground="{StaticResource Muted}" FontSize="13"/>
         <ProgressBar x:Name="DiskBar" Height="5" Margin="0,8" Maximum="100" Foreground="{DynamicResource Accent}" Background="#4A423A"/>
@@ -133,7 +153,7 @@
           </DataGrid>
           <StackPanel x:Name="EmptyPanel" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"><TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" Foreground="#A29485" FontSize="38" HorizontalAlignment="Center"/><TextBlock x:Name="EmptyText" Text="Chọn thư mục trong Cài đặt để bắt đầu." Foreground="{StaticResource Muted}" FontSize="14" Margin="0,15,0,0"/></StackPanel>
         </Grid>
-        <StackPanel Grid.Row="4"><DockPanel x:Name="MergePanel" Visibility="Collapsed" Margin="0,5,0,0" LastChildFill="True"><Button x:Name="MergeCancelButton" DockPanel.Dock="Right" Content="Hủy" Click="CancelMerge" Margin="8,0,0,0"/><ProgressBar x:Name="MergeBar" DockPanel.Dock="Right" Width="120" Height="5" Minimum="0" Maximum="100" VerticalAlignment="Center" Foreground="{DynamicResource Accent}" Margin="8,0,0,0"/><TextBlock x:Name="MergeLabel" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" VerticalAlignment="Center" FontSize="12"/></DockPanel><TextBlock x:Name="StatusText" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" Text="Sẵn sàng" Foreground="{StaticResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,7,0,0"/></StackPanel>
+        <TextBlock Grid.Row="4" x:Name="StatusText" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" Text="Sẵn sàng" Foreground="{StaticResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,7,0,0"/>
       </Grid><ContentControl x:Name="SettingsHost" Visibility="Collapsed"/>
       </Grid>
     </Border>

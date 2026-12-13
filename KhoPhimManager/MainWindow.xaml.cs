@@ -36,6 +36,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     readonly MergeQueue mergeQueue=new();
     readonly HashSet<Border> mergeOverlays=new();
     readonly Dictionary<string,string> mergeErrors=new(StringComparer.OrdinalIgnoreCase);
+    sealed record MergeSidebarRow(string Folder,string Name,string Status,bool Failed){
+        public Visibility RetryVisibility=>Failed?Visibility.Visible:Visibility.Collapsed;
+        public Brush Color=>Failed?Brushes.Salmon:Brushes.Gold;
+    }
+    MergeSidebarRow[] sidebarRows=[];
     CancellationTokenSource? mergeCancel;
     MergeProgress? activeMergeProgress;
     bool InMerge(string path)=>mergeQueue.Owns(path);
@@ -597,7 +602,17 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     void MergeOverlayLoaded(object sender,RoutedEventArgs e){if(sender is Border b){mergeOverlays.Add(b);UpdateMergeOverlay(b);}}
     void MergeOverlayUnloaded(object sender,RoutedEventArgs e){if(sender is Border b)mergeOverlays.Remove(b);}
     void MergeOverlayChanged(object sender,DependencyPropertyChangedEventArgs e){if(sender is Border b)UpdateMergeOverlay(b);}
-    void UpdateMergeOverlays(){foreach(var b in mergeOverlays.ToArray())UpdateMergeOverlay(b);}
+    void UpdateMergeOverlays(){foreach(var b in mergeOverlays.ToArray())UpdateMergeOverlay(b);UpdateMergeSidebar();}
+    void UpdateMergeSidebar(){
+        if(MergeWaitingList==null)return;
+        var next=mergeQueue.Pending.Select((j,i)=>new MergeSidebarRow(j.Folder,Path.GetFileName(j.Folder),$"Đang chờ #{i+1}",false))
+            .Concat(mergeErrors.Where(e=>!mergeQueue.Contains(e.Key)).Select(e=>new MergeSidebarRow(e.Key,Path.GetFileName(e.Key),"Lỗi: "+e.Value,true))).ToArray();
+        if(!next.SequenceEqual(sidebarRows)){sidebarRows=next;MergeWaitingList.ItemsSource=sidebarRows;}
+        MergeQueueCount.Text=(mergeQueue.Pending.Count+(mergeQueue.Active==null?0:1)).ToString();
+        MergePercent.Text=$"{activeMergeProgress?.Percent??0:0}%";
+    }
+    void RemoveMergeRow(object sender,RoutedEventArgs e){if(sender is FrameworkElement{DataContext:MergeSidebarRow row}){if(row.Failed)mergeErrors.Remove(row.Folder);else mergeQueue.Remove(row.Folder);UpdateMergeOverlays();}}
+    void RetryMergeRow(object sender,RoutedEventArgs e){if(sender is FrameworkElement{DataContext:MergeSidebarRow row}&&row.Failed){if(CanStartMerge(row.Folder))StartMerge(row.Folder);else MergeNotice.Text="Không thể thêm lại tác vụ; kiểm tra thư mục và các thao tác đang chạy.";}}
     void UpdateMergeOverlay(Border b){
         if(b.Child is not Viewbox {Child:TextBlock text}||b.DataContext is not Film f){b.Visibility=Visibility.Collapsed;return;}
         string label="";Brush brush=Brushes.White;int position=mergeQueue.PositionForOwner(f.Folder);
@@ -625,9 +640,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         while(!closing&&mergeQueue.Take() is MergeJob job){
             using var cts=new CancellationTokenSource();mergeCancel=cts;activeMergeProgress=new("Chuẩn bị ghép",0);
             MergePanel.Visibility=Visibility.Visible;MergeCancelButton.Visibility=Visibility.Visible;MergeCancelButton.IsEnabled=true;MergeBar.Value=0;
-            MergeLabel.Text="Chuẩn bị ghép: "+Path.GetFileName(job.Folder);UpdateMergeOverlays();
+            MergeTitle.Text=Path.GetFileName(job.Folder);MergeLabel.Text="Chuẩn bị ghép…";UpdateMergeOverlays();
             bool acceptProgress=true;
-            var progress=new Progress<MergeProgress>(p=>{if(acceptProgress&&ReferenceEquals(mergeCancel,cts)&&!cts.IsCancellationRequested){activeMergeProgress=p;MergeLabel.Text=p.Text+" · "+$"{p.Percent:0}%"+" · "+Path.GetFileName(job.Folder)+$" · Chờ {mergeQueue.Pending.Count}";MergeBar.Value=p.Percent;UpdateMergeOverlays();}});
+            var progress=new Progress<MergeProgress>(p=>{if(acceptProgress&&ReferenceEquals(mergeCancel,cts)&&!cts.IsCancellationRequested){activeMergeProgress=p;MergeLabel.Text=p.Text;MergeBar.Value=p.Percent;MergePercent.Text=$"{p.Percent:0}%";foreach(var b in mergeOverlays.ToArray())UpdateMergeOverlay(b);}});
             try{
                 var result=await Task.Run(async ()=>{
                     // Never process a replacement folder under the old queue entry.
@@ -635,7 +650,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     if(currentKey!=job.OwnerKey)throw new IOException("Thư mục phim đã thay đổi; thêm lại vào hàng chờ.");
                     return await VideoMerge.Merge(job.Folder,job.Options,p=>((IProgress<MergeProgress>)progress).Report(p),cts.Token);
                 },cts.Token);
-                acceptProgress=false;MergeCancelButton.IsEnabled=false;MergeBar.Value=100;activeMergeProgress=new("Đã ghép xong",100);UpdateMergeOverlays();MergeLabel.Text=result.Warning.Length==0?"Đã ghép: "+Path.GetFileName(result.Output):result.Warning;
+                acceptProgress=false;MergeCancelButton.IsEnabled=false;MergeBar.Value=100;activeMergeProgress=new("Đã ghép xong",100);UpdateMergeOverlays();MergeLabel.Text="Đã ghép xong";if(result.Warning.Length>0)MergeNotice.Text=Path.GetFileName(job.Folder)+": "+result.Warning;
                 mergeErrors.Remove(job.Folder);
             }catch(OperationCanceledException){acceptProgress=false;MergeLabel.Text="Đã hủy hoặc hết thời gian kiểm tra FFmpeg; video nguồn được giữ nguyên.";MergeBar.Value=0;if(!cts.IsCancellationRequested)mergeErrors[job.Folder]=MergeLabel.Text;}
             catch(Exception ex){acceptProgress=false;MergeLabel.Text="Không ghép được: "+ex.Message;MergeBar.Value=0;mergeErrors[job.Folder]=ex.Message;}
@@ -643,7 +658,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 // Keep the owner reserved until its local inventory has been updated.
                 MergeCancelButton.IsEnabled=false;
                 await RefreshMergedFilm(job);
-                mergeCancel=null;activeMergeProgress=null;mergeQueue.Complete();MergeCancelButton.Visibility=Visibility.Collapsed;UpdateMergeOverlays();
+                mergeCancel=null;activeMergeProgress=null;mergeQueue.Complete();MergeCancelButton.Visibility=Visibility.Collapsed;MergePanel.Visibility=Visibility.Collapsed;UpdateMergeOverlays();
             }
         }
     }

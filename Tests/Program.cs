@@ -360,6 +360,15 @@ try {
         rejected=false;
         try{await VideoMerge.Merge(quick,settings235,_=>{},CancellationToken.None);}catch(IOException){rejected=true;}
         Assert(rejected&&new FileInfo(quickResult.Output).Length==resultSize&&VideoMerge.Inputs(quick).Length==4,"Refuse existing target, preserve all files");
+        // V2.3.7: same elementary streams, different MP4 time base/order, no re-encode.
+        var remux237=Directory.CreateDirectory(Path.Combine(temp,"Phim remux S1")).FullName;
+        await Generate(Path.Combine(remux237,"1.mp4"),"160x120",true);
+        var remuxStart=new System.Diagnostics.ProcessStartInfo(tools.Ffmpeg){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
+        foreach(var item in new[]{"-hide_banner","-loglevel","error","-n","-i",Path.Combine(remux237,"1.mp4"),"-map","0:a:0","-map","0:v:0","-c","copy","-video_track_timescale","60000",Path.Combine(remux237,"2.mp4")})remuxStart.ArgumentList.Add(item);
+        using(var process=System.Diagnostics.Process.Start(remuxStart)!){var err=process.StandardError.ReadToEndAsync();await process.WaitForExitAsync();if(process.ExitCode!=0)throw new IOException(await err);}
+        var remuxResult=await VideoMerge.Merge(remux237,settings235,_=>{},CancellationToken.None);
+        Assert(File.Exists(remuxResult.Output)&&VideoMerge.Inputs(remux237).Length==3,"Different stream order/time base remuxes without source deletion");
+        Assert(new FileInfo(remuxResult.Output).Length<=new FileInfo(Path.Combine(remux237,"1.mp4")).Length+new FileInfo(Path.Combine(remux237,"2.mp4")).Length+2L*1024*1024,"Remux output size bounded");
         var fallback=Directory.CreateDirectory(Path.Combine(temp,"X - 12. Phim khác thông số S2")).FullName;
         await Generate(Path.Combine(fallback,"1.mp4"),"160x120",true);await Generate(Path.Combine(fallback,"2.mp4"),"192x144",false);
         string subtitle=Path.Combine(fallback,"original.srt");File.WriteAllText(subtitle,"unchanged");
