@@ -258,7 +258,7 @@ try {
     Assert(FilmNaming.Desired(legacyDone,tstate)=="Y - 87. Phim hoàn thành cũ S1","Legacy saved Done gets marker without renumbering");
     tstate.Names[td.Key]=new NamePreference(LastFolderName:td.Name);tstate.SetStatus(td.Key,1);
     Assert(tstate.Status(td with{Name="4. Tab đích E S1"})==0,"Removing a previously committed status marker restores pending");
-    // V2.3.4: merged inventory, exact stem+directory pairing, no dropped orphan files,
+    // Merged inventory, folder pairing with matching stems preferred, no dropped files,
     // real numeric sorting, file-cell resolution and Unicode-safe middle ellipsis.
     var mediaRoot=Directory.CreateDirectory(Path.Combine(temp,"Media234")).FullName;
     var media2=Directory.CreateDirectory(Path.Combine(mediaRoot,"2. Media S3")).FullName;
@@ -301,5 +301,64 @@ try {
     mergedState.MediaColumnWidths["video"]=321;mergedState.MediaColumnWidths["mp3Size"]=92;mergedState.MediaSort="mp3Size";mergedState.MediaDescending=true;
     string mediaPrefs=Path.Combine(temp,"mediaPrefs.json");mergedState.Save(mediaPrefs);var reloadedMedia=Settings.Load(mediaPrefs);
     Assert(reloadedMedia.MediaColumnWidths["video"]==321&&reloadedMedia.MediaColumnWidths["mp3Size"]==92&&reloadedMedia.MediaSort=="mp3Size"&&reloadedMedia.MediaDescending,"Remember independent column widths and sort preferences");
+    // V2.3.5: one folder per set of rows, regardless of filenames.
+    var folder235=Directory.CreateDirectory(Path.Combine(temp,"Media235")).FullName;
+    var mixed235=Directory.CreateDirectory(Path.Combine(folder235,"23. Bộ phim S4")).FullName;
+    File.WriteAllBytes(Path.Combine(mixed235,"Tên phim S4.mp4"),[1,2]);
+    File.WriteAllBytes(Path.Combine(mixed235,"Audio lồng tiếng.mp3"),[3,4]);
+    File.WriteAllText(Path.Combine(mixed235,"Phụ đề gốc.srt"),"one");
+    MediaRow[] Rows235()=>MediaInventory.Build(Library.Scan(folder235,CancellationToken.None).Films,new Settings(),"");
+    var one235=Rows235().Single();
+    Assert(one235.Number==23&&one235.Video!=null&&one235.Mp3!=null&&one235.Srt!=null,"Different names in same folder share a single row");
+    File.WriteAllText(Path.Combine(mixed235,"Phụ đề dịch.srt"),"two");
+    File.WriteAllText(Path.Combine(mixed235,"Phụ đề khác.srt"),"three");
+    File.WriteAllBytes(Path.Combine(mixed235,"Audio khác.mp3"),[5]);
+    var multi235=Rows235();
+    Assert(multi235.Length==3&&multi235.Count(r=>r.Video!=null)==1&&multi235.Count(r=>r.Mp3!=null)==2&&multi235.Count(r=>r.Srt!=null)==3,"Row count equals maximum per extension, no duplicate files");
+    Assert(multi235.All(r=>r.Folder==mixed235&&r.Number==23),"All rows retain real folder and queue number");
+    Assert(VideoMerge.OutputPath(mixed235)==Path.Combine(mixed235,"Bộ phim S4.mp4"),"Merge output name excludes prefix");
+    Assert(VideoMerge.ConcatLine(@"E:\Kho phim\it's 2.mp4")=="file 'E:/Kho phim/it'\\''s 2.mp4'","Concat escapes apostrophes and Windows separators");
+    Assert(VideoMerge.Encoders("hevc").Contains("hevc_qsv")&&VideoMerge.Encoders("h264").Contains("h264_amf"),"Both codecs support CPU and GPU selection");
+    Assert(!new Settings().Merge.DeleteParts,"Original files are kept by default");
+    // Real-process integration test, enabled by the Windows workflow after installing verified GPL tools.
+    if(args.Length==2&&args[0]=="--ffmpeg"){
+        var tools=VideoMerge.Tools(args[1]);
+        async Task Generate(string path,string resolution,bool audio){
+            var start=new System.Diagnostics.ProcessStartInfo(tools.Ffmpeg){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
+            var command=new List<string>{"-hide_banner","-loglevel","error","-n","-f","lavfi","-i",$"color=c=blue:s={resolution}:r=25:d=1"};
+            if(audio)command.AddRange(["-f","lavfi","-i","sine=frequency=440:sample_rate=48000:duration=1"]);
+            command.AddRange(["-c:v","libx264","-threads","2","-pix_fmt","yuv420p"]);
+            if(audio)command.AddRange(["-c:a","aac","-shortest"]);
+            command.Add(path);foreach(var item in command)start.ArgumentList.Add(item);
+            using var process=System.Diagnostics.Process.Start(start)!;var err=process.StandardError.ReadToEndAsync();await process.WaitForExitAsync();if(process.ExitCode!=0)throw new IOException(await err);
+        }
+        var quick=Directory.CreateDirectory(Path.Combine(temp,"Y - 9. Phim ghép 'nhanh' S1")).FullName;
+        await Generate(Path.Combine(quick,"1.mp4"),"160x120",true);
+        File.Copy(Path.Combine(quick,"1.mp4"),Path.Combine(quick,"10.mp4"));
+        File.Copy(Path.Combine(quick,"1.mp4"),Path.Combine(quick,"2.mp4"));
+        Assert(VideoMerge.Inputs(quick).Select(Path.GetFileName).SequenceEqual(new[]{"1.mp4","2.mp4","10.mp4"}),"Natural episode ordering on Windows");
+        var settings235=new MergeOptions(ToolFolder:args[1],Encoder:"cpu");
+        var quickResult=await VideoMerge.Merge(quick,settings235,_=>{},CancellationToken.None);
+        Assert(File.Exists(quickResult.Output)&&VideoMerge.Inputs(quick).Length==4,"Real FFmpeg stream-copy output; keep sources");
+        long resultSize=new FileInfo(quickResult.Output).Length;rejected=false;
+        try{await VideoMerge.Merge(quick,settings235,_=>{},CancellationToken.None);}catch(IOException){rejected=true;}
+        Assert(rejected&&new FileInfo(quickResult.Output).Length==resultSize&&VideoMerge.Inputs(quick).Length==4,"Refuse existing target, preserve all files");
+        var fallback=Directory.CreateDirectory(Path.Combine(temp,"X - 12. Phim khác thông số S2")).FullName;
+        await Generate(Path.Combine(fallback,"1.mp4"),"160x120",true);await Generate(Path.Combine(fallback,"2.mp4"),"192x144",false);
+        string subtitle=Path.Combine(fallback,"original.srt");File.WriteAllText(subtitle,"unchanged");
+        var converted=await VideoMerge.Merge(fallback,settings235 with{DeleteParts=true},_=>{},CancellationToken.None);
+        Assert(File.Exists(converted.Output)&&VideoMerge.Inputs(fallback).Length==1&&File.ReadAllText(subtitle)=="unchanged"&&converted.Warning=="","Real CPU fallback with mismatched resolution and audio, verified cleanup only");
+        var hevc235=Directory.CreateDirectory(Path.Combine(temp,"H265 test S1")).FullName;
+        await Generate(Path.Combine(hevc235,"1.mp4"),"160x120",true);await Generate(Path.Combine(hevc235,"2.mp4"),"192x144",false);
+        var hevcResult=await VideoMerge.Merge(hevc235,settings235 with{Codec="hevc",Mode="encode",DeleteParts=true},_=>{},CancellationToken.None);
+        Assert(File.Exists(hevcResult.Output)&&VideoMerge.Inputs(hevc235).Length==1&&hevcResult.Warning=="","H265 CPU encoding and complete decode verification");
+        var broken=Directory.CreateDirectory(Path.Combine(temp,"Broken inputs")).FullName;
+        File.Copy(converted.Output,Path.Combine(broken,"1.mp4"));File.WriteAllText(Path.Combine(broken,"2.mp4"),"not video");
+        rejected=false;try{await VideoMerge.Merge(broken,settings235 with{DeleteParts=true},_=>{},CancellationToken.None);}catch(IOException){rejected=true;}
+        Assert(rejected&&!File.Exists(VideoMerge.OutputPath(broken))&&VideoMerge.Inputs(broken).Length==2,"Corrupt input cannot remove any sources or publish output");
+        using var cancelled=new CancellationTokenSource();cancelled.Cancel();rejected=false;
+        try{await VideoMerge.Merge(broken,settings235 with{DeleteParts=true},_=>{},cancelled.Token);}catch(OperationCanceledException){rejected=true;}
+        Assert(rejected&&VideoMerge.Inputs(broken).Length==2,"Cancellation preserves source files");
+    }
     Console.WriteLine($"All {checks} checks passed.");
 } finally { Directory.Delete(temp,true); }

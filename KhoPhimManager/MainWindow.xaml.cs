@@ -33,6 +33,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     readonly Dictionary<string,string> renameFailures=new(StringComparer.OrdinalIgnoreCase);
     int activeTab;
     bool fileDragging;
+    string? mergingFolder;
+    CancellationTokenSource? mergeCancel;
+    bool InMerge(string path)=>mergingFolder is string root&&(path.Equals(root,StringComparison.OrdinalIgnoreCase)||path.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase));
     Point fileDragStart;
     LocalMedia[]? fileDragSelection;
     DataGridCellInfo? deferredMediaClick;
@@ -84,6 +87,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
     void WindowClosing(object? sender,CancelEventArgs e)
     {
+        if(mergeCancel!=null){e.Cancel=true;mergeCancel.Cancel();MergeLabel.Text="Đang hủy ghép; đóng lại sau khi tác vụ kết thúc.";return;}
         if(mutatingNames||normalizingNames||fileDragging){e.Cancel=true;StatusText.Text="Đang cập nhật thư mục; không thể đóng giữa giao dịch.";return;}
         closing=true; translationStop.Cancel(); debounce.Stop(); layoutTimer.Stop(); poll.Stop(); sortPoll.Stop(); saveTimer.Stop(); scanCancel?.Cancel(); StopWatcher();
         settings.Maximized=full?beforeFull==WindowState.Maximized:WindowState==WindowState.Maximized;
@@ -104,7 +108,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             watcher=w;w.EnableRaisingEvents=true;
         }catch(Exception ex){StopWatcher();StatusText.Text="Theo dõi trực tiếp chưa khả dụng; sẽ quét định kỳ: "+ex.Message;}
     }
-    void WatchChange(object sender,FileSystemEventArgs e)=>Dispatcher.BeginInvoke(new Action(()=>{if(!closing&&ReferenceEquals(sender,watcher))QueueScan();}));
+    void WatchChange(object sender,FileSystemEventArgs e)=>Dispatcher.BeginInvoke(new Action(()=>{if(!closing&&ReferenceEquals(sender,watcher)&&!InMerge(e.FullPath))QueueScan();}));
     void WatchRename(object sender,RenamedEventArgs e)=>Dispatcher.BeginInvoke(new Action(()=>{
         if(closing||!ReferenceEquals(sender,watcher))return;
         // Fallback for file systems without stable directory IDs and without metadata ID.
@@ -112,7 +116,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if(old!=null&&old.Key.StartsWith("path:",StringComparison.Ordinal)&&!Directory.Exists(e.OldFullPath)&&Directory.Exists(e.FullPath)){
             int status=settings.Status(old);settings.SetStatus(old.Key,0);var key="path:"+Path.GetFullPath(e.FullPath).ToUpperInvariant();settings.SetStatus(key,status);if(settings.Names.Remove(old.Key,out var pref))settings.Names[key]=pref;ScheduleSave();
         }
-        QueueScan();
+        if(!InMerge(e.FullPath)||!InMerge(e.OldFullPath))QueueScan();
     }));
     void QueueScan(){if(closing)return;debounce.Stop();debounce.Start();}
     async void RequestScan()
@@ -162,7 +166,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var updated=new List<Film>();bool stateChanged=false;bool force=forceVideoCheck;forceVideoCheck=false;
         // Stop after the current atomic rename if a user command needs the disk.
         foreach(var f in source){
-            if(mutatingNames||closing||detailDepth>0||settingsOpen||fileDragging){updated.Add(f);continue;}
+            if(mutatingNames||closing||detailDepth>0||settingsOpen||fileDragging||InMerge(f.Folder)){updated.Add(f);continue;}
             try{
                 int observedStatus=settings.Status(f);if(settings.Status(f.Key)!=observedStatus){settings.SetStatus(f.Key,observedStatus);stateChanged=true;}
                 bool observed=FilmNaming.ObserveName(f,settings);
@@ -217,7 +221,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         AddMenu(menu,"Xếp hàng",()=>QueueFilm(f,false));
         AddMenu(menu,"Bỏ xếp hàng",()=>QueueFilm(f,true));
         AddMenu(menu,"Đồng bộ name",()=>SyncNames(f));
-        AddMenu(menu,"Dịch lại tên phim",()=>RetranslateTitle(f),!retryingTitle&&!string.IsNullOrWhiteSpace(f.OriginalTitle));menu.IsOpen=true;
+        AddMenu(menu,"Dịch lại tên phim",()=>RetranslateTitle(f),!retryingTitle&&!string.IsNullOrWhiteSpace(f.OriginalTitle));
+        AddMenu(menu,"Ghép video",()=>StartMerge(f.Folder),CanStartMerge(f.Folder));menu.IsOpen=true;
     }
     // Keep the gallery enabled. Only commands that mutate folders/settings are guarded.
     async Task RunNameAction(Func<Task> action,string caption){
@@ -323,6 +328,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         return all.Select(f=>replacements.TryGetValue(f.Folder,out var next)?next:f).OrderBy(f=>f.Folder,StringComparer.OrdinalIgnoreCase).ToArray();
     }
     async Task CommitNames(Film[] all,(Film Film,string Name)[] plan,Func<Film,NamePreference?> preference,int? status=null,bool prefixOnly=false,bool rebuild=true){
+        if(plan.Any(x=>InMerge(x.Film.Folder)))throw new IOException("Phim đang ghép video; thử lại sau khi hoàn tất.");
         var committed=plan.Select(x=>new CommittedName(x.Film,x.Name,status??settings.Status(x.Film),preference(x.Film)??new NamePreference())).ToArray();
         var refreshed=await Task.Run(()=>{
             FilmNaming.Move(plan,skipUnchangedVideoTitles:prefixOnly);
@@ -396,7 +402,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     void SwitchTab(object sender,RoutedEventArgs e){CloseSettings();activeTab=(activeTab+1)%4;Rebuild(false); }
     void OpenSettings(object sender,RoutedEventArgs e)
     {
-        if(mutatingNames||normalizingNames||settingsOpen)return;
+        if(mutatingNames||normalizingNames||settingsOpen||mergeCancel!=null)return;
         var d=new SettingsWindow(settings);settingsOpen=true;SettingsHost.Content=d;SettingsHost.Visibility=Visibility.Visible;LibraryPanel.Visibility=Visibility.Collapsed;
         d.Cancelled+=(_,_)=>{CloseSettings();Rebuild(false);};d.Saved+=(_,_)=>ApplySettings(d);Rebuild(false);
     }
@@ -407,7 +413,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         CloseSettings();
         translationFailures.Clear();renameFailures.Clear();
         bool rootChanged=!string.Equals(settings.Root,d.Root,StringComparison.OrdinalIgnoreCase);
-        settings.Root=d.Root;settings.AutoSync=d.AutoSync;settings.FollowExplorer=d.FollowExplorer;settings.Sort=d.Sort;settings.Descending=d.Descending;settings.Look=d.Look;settings.IconPath=d.IconPath;settings.TranslationProvider=d.Provider;settings.TranslationModel=d.Model;settings.ApiBase=d.ApiBase;settings.AutoTranslate=d.AutoTranslate;settings.FetchOnline=d.FetchOnline;ApplyAppearance();ApplySidebar();
+        settings.Root=d.Root;settings.AutoSync=d.AutoSync;settings.FollowExplorer=d.FollowExplorer;settings.Sort=d.Sort;settings.Descending=d.Descending;settings.Look=d.Look;settings.IconPath=d.IconPath;settings.TranslationProvider=d.Provider;settings.TranslationModel=d.Model;settings.ApiBase=d.ApiBase;settings.AutoTranslate=d.AutoTranslate;settings.FetchOnline=d.FetchOnline;settings.Merge=d.Merge;ApplyAppearance();ApplySidebar();
         if(rootChanged){settings.ReleasedNumbers.Clear();scanCancel?.Cancel();films=[];PathText.Text=settings.Root;explorerSort=null;Rebuild(false);}
         SaveSettings(true);StartWatcher();ReadExplorerSort();Rebuild(true);RequestScan();
     }
@@ -507,6 +513,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     bool CanUseMedia(){if(mutatingNames||normalizingNames){StatusText.Text="Đang cập nhật đường dẫn; thử lại sau khi hoàn tất.";return false;}return !closing;}
     string[] MediaPaths(LocalMedia[] items){
         var paths=items.Select(m=>m.FullPath).Distinct(StringComparer.Ordinal).ToArray();
+        if(paths.Any(InMerge))throw new IOException("File thuộc phim đang ghép; thử lại sau khi hoàn tất.");
         if(paths.Any(p=>!File.Exists(p)))throw new IOException("Một số tệp đã thay đổi hoặc không còn tồn tại. Cập nhật kho phim và chọn lại.");
         return paths;
     }
@@ -562,8 +569,28 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var hit=MediaAt(e.OriginalSource);if(hit is not DataGridCellInfo cell||cell.Item is not MediaRow row)return;e.Handled=true;
         if(!MediaList.SelectedCells.Contains(cell))SelectMediaCell(cell);
         var menu=TextMenu(MediaList);AddMenu(menu,"Sao chép tệp",CopyMedia,MediaSelection().Length>0);
-        AddMenu(menu,"Mở thư mục chứa tệp",()=>{if(CanUseMedia())OpenFolder(row.Folder);});menu.IsOpen=true;
+        AddMenu(menu,"Mở thư mục chứa tệp",()=>{if(CanUseMedia())OpenFolder(row.Folder);});
+        AddMenu(menu,"Ghép video",()=>StartMerge(row.Folder),CanStartMerge(row.Folder));menu.IsOpen=true;
     }
+
+    bool CanStartMerge(string folder)=>mergeCancel==null&&!mutatingNames&&!normalizingNames&&!closing&&!settingsOpen&&!recoveryRequired&&
+        films.SelectMany(f=>f.Mp4Paths).Count(p=>string.Equals(Path.GetDirectoryName(p),folder,StringComparison.OrdinalIgnoreCase))>=2;
+    async void StartMerge(string folder){
+        if(!CanStartMerge(folder))return;
+        var owner=films.FirstOrDefault(f=>folder.Equals(f.Folder,StringComparison.OrdinalIgnoreCase)||folder.StartsWith(f.Folder+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase));
+        if(owner==null)return;
+        var cts=new CancellationTokenSource();mergeCancel=cts;mergingFolder=owner.Folder;
+        var options=settings.Merge;MergePanel.Visibility=Visibility.Visible;MergeCancelButton.Visibility=Visibility.Visible;MergeCancelButton.IsEnabled=true;MergeBar.Value=0;
+        MergeLabel.Text="Chuẩn bị ghép: "+Path.GetFileName(folder);
+        var progress=new Progress<MergeProgress>(p=>{if(ReferenceEquals(mergeCancel,cts)){MergeLabel.Text=p.Text+" · "+$"{p.Percent:0}%"+" · "+Path.GetFileName(folder);MergeBar.Value=p.Percent;}});
+        try{
+            var result=await Task.Run(()=>VideoMerge.Merge(folder,options,p=>((IProgress<MergeProgress>)progress).Report(p),cts.Token));
+            MergeBar.Value=100;MergeLabel.Text=result.Warning.Length==0?"Đã ghép: "+Path.GetFileName(result.Output):result.Warning;
+        }catch(OperationCanceledException){MergeLabel.Text="Đã hủy hoặc hết thời gian kiểm tra FFmpeg; video nguồn được giữ nguyên.";MergeBar.Value=0;}
+        catch(Exception ex){MergeLabel.Text="Không ghép được: "+ex.Message;MergeBar.Value=0;}
+        finally{mergeCancel=null;mergingFolder=null;cts.Dispose();MergeCancelButton.Visibility=Visibility.Collapsed;if(!closing)QueueScan();}
+    }
+    void CancelMerge(object sender,RoutedEventArgs e){MergeCancelButton.IsEnabled=false;mergeCancel?.Cancel();MergeLabel.Text="Đang hủy ghép…";}
 
     void ApplyAppearance(){
         settings.Look.Normalize(); var a=settings.Look;

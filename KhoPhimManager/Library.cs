@@ -90,7 +90,7 @@ public static class Library
                     if(!video&&!isSrt&&!isMp3)continue;
                     try {long length=new FileInfo(file).Length;if(video){bytes+=length;videos++;}if(isMp4)mp4.Add(file);if(isMp4||isSrt||isMp3)media.Add(new LocalMedia(file,length));} catch(IOException) { } catch(UnauthorizedAccessException) { }
                 }
-                foreach(var sub in Directory.EnumerateDirectories(dir,"*",SafeOptions)) dirs.Push(sub);
+                foreach(var sub in Directory.EnumerateDirectories(dir,"*",SafeOptions)) if(!Path.GetFileName(sub).StartsWith(".kpm-merge-",StringComparison.OrdinalIgnoreCase))dirs.Push(sub);
             } catch(IOException) { } catch(UnauthorizedAccessException) { }
         }
         long stamp=0; if(File.Exists(poster)) { try { stamp=File.GetLastWriteTimeUtc(poster).Ticks; } catch { } } else poster="";

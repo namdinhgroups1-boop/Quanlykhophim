@@ -1,3 +1,31 @@
+# Kho Phim Manager V2.3.5
+
+**Nền mã nguồn V2.3.4.** Giữ nguyên các cơ chế quản lý phim, dịch/Cache, bố cục ảnh bìa, đánh số độc lập theo tab và dồn số tuần tự của V2.3.3/V2.3.4. Chỉ sửa cách ghép hàng trong tab Video và bổ sung tác vụ ghép MP4.
+
+## Tab Video
+
+- Giữ 7 cột No – Video – Size – Mp3 – Size – SRT – Path. Ghép theo thư mục thực tế, không bắt buộc tên gốc giống nhau. Mỗi thư mục có số hàng bằng max(số MP4, số MP3, số SRT). Ưu tiên file trùng stem, sau đó điền những vị trí trống theo tên tự nhiên; không ghép khác thư mục. Không lặp file, không bỏ file lẻ. Các hàng vẫn là file thật, chỉ ghép cách hiển thị.
+- Giữ rút gọn giữa tên, điều chỉnh cột/sort, chọn ô, Ctrl+A/Ctrl+C và kéo FileDrop Copy của V2.3.4. Không quét thêm ổ đĩa để ghép hàng.
+
+## Ghép video
+
+1. Cài FFmpeg một lần: trong thư mục bản chạy sau khi giải nén, nhấn đúp `Cai-FFmpeg.cmd`. Script tải trực tiếp bản GPL Full Windows x64 từ Gyan.dev, xác minh SHA256 theo nguồn phát hành, kiểm tra x264/x265 và tên 6 encoder phần cứng, giữ tài liệu/giấy phép đi kèm. Không ghi đè bản cài cũ. Nếu đã có FFmpeg, chọn thư mục chứa `ffmpeg.exe` và `ffprobe.exe` trong Cài đặt; để trống thì dùng `tools/ffmpeg/bin`. Nếu máy không giải nén được .7z bằng tar.exe, cài 7-Zip và chạy lại. Script không cần quyền quản trị nhưng thư mục bản chạy cần ghi được.
+2. Cài đặt → Ghép video: mặc định ưu tiên stream copy (không mã hóa), khi không tương thích sẽ mã hóa theo H.264/H.265 và encoder Auto/CPU/NVIDIA/Intel/AMD. Auto thử chạy encoder, ưu tiên GPU khả dụng, nếu mã hóa GPU lỗi thì thử CPU một lần. Encoder phần cứng phụ thuộc phần cứng và driver thực tế. Có thể chọn luôn mã hóa lại. Khi mã hóa lại, lấy kích thước/FPS của tập đầu, làm tròn kích thước chẵn, giữ tỷ lệ hình bằng đệm viền; âm thanh AAC stereo 48 kHz, thêm khoảng im lặng nếu tập thiếu audio nhưng bộ có audio. Mã hóa lại có thể thay đổi chất lượng/màu sắc; không cam kết giữ HDR, đa âm thanh hoặc metadata phụ. Để tránh bỏ mất luồng, phiên bản này từ chối MP4 có hơn một luồng hình, hơn một luồng tiếng hoặc luồng phụ.
+3. Chuột phải ảnh bìa hoặc dòng tại tab Video → **Ghép video**. Chỉ khả dụng khi có ít nhất 2 MP4 trong đúng thư mục đó (không gộp xuyên thư mục con). Sắp xếp theo tên tự nhiên Windows 1,2,...,10. Tất cả MP4 trực tiếp trong thư mục là đầu vào: hãy kiểm tra thư mục không chứa trailer/clip không liên quan. File đích đặt theo tên thư mục bỏ số xếp hàng và X/Y, giữ đuôi S. Nếu đích đã tồn tại, từ chối ghi đè. Không ghép SRT/MP3 vào video.
+4. Tiến trình ở thanh dưới, có phần trăm và Hủy; chỉ một job tại một thời điểm, subprocess ưu tiên thấp hơn bình thường, mã hóa CPU giới hạn luồng. Không khóa toàn bộ cửa sổ; tạm chặn đổi tên/di chuyển hoặc sao chép file thuộc phim đang ghép, tạm chặn mở Cài đặt. Vẫn dùng tab và danh sách phim khác. Kết thúc dùng một yêu cầu cập nhật kho hiện có, không tạo watcher/poll mới. Nếu đang có thao tác dồn số chạm vào phim đang ghép, thao tác đó có thể dừng trước thư mục đang dùng; không cố đổi đường dẫn.
+5. Mặc định **không xóa video lẻ**. Bật tùy chọn xóa trong Cài đặt nếu muốn chỉ còn file hoàn chỉnh. Đầu ra phải qua FFprobe (luồng và thời lượng), và nếu bật xóa, phải giải mã toàn bộ qua FFmpeg không lỗi. File tạm có đuôi .tmp trong thư mục riêng; xuất bản bằng đổi tên không ghi đè. Kiểm tra danh sách nguồn, kích thước, thời gian sửa và dung lượng trống. Sau khi kiểm tra mới di chuyển nguồn vào vùng tạm rồi xóa; nếu di chuyển nguồn thất bại, thử phục hồi tên trước khi báo lỗi. Hủy/lỗi trước khi công bố không xóa nguồn. Nếu bị ngắt điện trong lúc dọn nguồn hoặc khôi phục lỗi, có thể còn `.kpm-merge-*` với các file `.source` trong thư mục phim: giữ nguyên, kiểm tra đầu ra, đổi tên bỏ `.source` để phục hồi nếu cần; không tự động xóa vùng phục hồi. Không đụng tới SRT, MP3, ảnh bìa, JSON.
+
+**FFmpeg được cài trực tiếp từ nhà cung cấp bằng script, không được đóng sẵn vào ZIP ứng dụng hoặc ZIP mã nguồn.** Giữ bản GPL và giấy phép của nhà cung cấp; nếu tự phân phối lại binary thì cần thực hiện nghĩa vụ giấy phép tương ứng. Workflow tải cùng bộ công cụ lên runner riêng để kiểm thử, không chép binary vào artifact ứng dụng.
+
+## Đóng gói
+
+- Sao lưu kho phim và `%LOCALAPPDATA%\KhoPhimManager`, giữ V2.3.3/V2.3.4 làm mốc. Giải nén source, upload toàn bộ `KhoPhimManager`, `Tests`, `README.md`, `KIEM-TRA.txt`, `Cai-FFmpeg.cmd`, `Cai-FFmpeg.ps1` và `.github/workflows/build.yml` vào đúng cấp repository. Hai file cài FFmpeg ở thư mục gốc là bắt buộc cho workflow. Nếu cần, thay workflow hiện có bằng YAML đi kèm.
+- GitHub Actions → Build Kho Phim Manager Windows → Run workflow. Kiểm tra FFmpeg GPL, chạy test hồi quy và test ghép thực bằng CPU (ghép nhanh, nguồn khác thông số, không ghi đè, lỗi nguồn, hủy), rồi publish Windows x64. Nếu bước tải hoặc test/build lỗi thì không có artifact.
+- Tải `KhoPhimManager-v2.3.5-Windows-x64`, giải nén vào thư mục mới. Chạy `Cai-FFmpeg.cmd` một lần hoặc dùng đường dẫn FFmpeg đã có, sau đó chạy KhoPhimManager.exe. Thử trên bản sao, trước hết để tùy chọn xóa nguồn tắt. Các chức năng ngoài ghép video không yêu cầu FFmpeg.
+- Kiểm tra đã làm trong môi trường Linux: XML/XAML/csproj, YAML, ZIP; chạy thực các lệnh FFmpeg/FFprobe tương ứng với ghép copy và mã hóa x264/x265 trên video mẫu (bao gồm đường dẫn có dấu nháy, tập khác kích thước/không audio, giải mã kết quả). Chưa chạy mã C#/.NET, chưa build WPF và chưa kiểm thử GPU/driver trên Windows. Test C# mới sẽ được chạy trong workflow; không coi kiểm tra lệnh Linux là nghiệm thu phần mềm Windows.
+
+---
+
 # Kho Phim Manager V2.3.4
 
 **Nền mã nguồn: V2.3.3 đã được người dùng xác nhận chạy mượt.** Chỉ sửa danh sách file, bổ sung MP3 vào dữ liệu lần quét hiện có. Không thay đổi thuật toán dịch, xếp hàng, chuyển tab, dồn số, đồng bộ tên, Cache hay bố cục ảnh bìa.

@@ -2,8 +2,7 @@ using System.IO;
 
 namespace KhoPhimManager;
 
-// A row pairs only identical file stems in the same actual directory.
-// Unmatched files remain visible; neither their names nor their contents are changed.
+// Each actual directory uses max(MP4, MP3, SRT) rows. Names are only a pairing preference.
 public sealed record MediaRow(int? Number,int Season,DateTime Created,string Folder,string Stem,
     LocalMedia? Video,LocalMedia? Mp3,LocalMedia? Srt)
 {
@@ -28,24 +27,39 @@ public static class MediaInventory
             bool filmMatch=query.Length==0||Library.Matches(f,query);
             foreach(var folder in f.Media.Where(m=>IsMedia(m.FullPath)&&seen.Add(m.FullPath))
                 .GroupBy(m=>m.Folder,StringComparer.Ordinal)){
-                foreach(var group in folder.GroupBy(m=>Path.GetFileNameWithoutExtension(m.Name),StringComparer.OrdinalIgnoreCase)){
-                    if(!filmMatch&&!group.Any(m=>m.Name.Contains(query,StringComparison.CurrentCultureIgnoreCase)||m.Folder.Contains(query,StringComparison.CurrentCultureIgnoreCase)))continue;
-                    // Ordinarily Windows permits only one file per stem/extension.
-                    // Keep every entry even on case-sensitive volumes or unusual input.
-                    var video=ByExtension(group,".mp4");var mp3=ByExtension(group,".mp3");var srt=ByExtension(group,".srt");
-                    if(video.Length>1||mp3.Length>1||srt.Length>1){
-                        // Ambiguous case-sensitive names: never guess which file belongs to which.
-                        foreach(var m in video)rows.Add(new(number,season,f.Created,folder.Key,group.Key,m,null,null));
-                        foreach(var m in mp3)rows.Add(new(number,season,f.Created,folder.Key,group.Key,null,m,null));
-                        foreach(var m in srt)rows.Add(new(number,season,f.Created,folder.Key,group.Key,null,null,m));
-                    }else rows.Add(new(number,season,f.Created,folder.Key,group.Key,video.FirstOrDefault(),mp3.FirstOrDefault(),srt.FirstOrDefault()));
+                var video=ByExtension(folder,".mp4");var mp3=ByExtension(folder,".mp3");var srt=ByExtension(folder,".srt");
+                int count=Math.Max(video.Length,Math.Max(mp3.Length,srt.Length));
+                var slots=new LocalMedia?[count,3];
+                for(int i=0;i<video.Length;i++)slots[i,0]=video[i];
+                Place(mp3,1);Place(srt,2);
+                for(int i=0;i<count;i++){
+                    var v=slots[i,0];var a=slots[i,1];var t=slots[i,2];
+                    if(!filmMatch&&!new[]{v,a,t}.OfType<LocalMedia>().Any(m=>m.Name.Contains(query,StringComparison.CurrentCultureIgnoreCase)||m.Folder.Contains(query,StringComparison.CurrentCultureIgnoreCase)))continue;
+                    rows.Add(new(number,season,f.Created,folder.Key,(i+1).ToString("D8"),v,a,t));
+                }
+                void Place(LocalMedia[] files,int column){
+                    var remaining=new List<LocalMedia>();
+                    var matchRows=new Dictionary<string,Queue<int>>(StringComparer.OrdinalIgnoreCase);
+                    // Reserve matching stems first using an index, then fill free positions.
+                    for(int i=0;i<count;i++)for(int j=0;j<column;j++)if(slots[i,j] is LocalMedia prior){
+                        string stem=Path.GetFileNameWithoutExtension(prior.Name);
+                        if(!matchRows.TryGetValue(stem,out var queue))matchRows[stem]=queue=new Queue<int>();
+                        queue.Enqueue(i);
+                    }
+                    foreach(var file in files){
+                        int match=-1;
+                        if(matchRows.TryGetValue(Path.GetFileNameWithoutExtension(file.Name),out var queue))
+                            while(queue.TryDequeue(out int i))if(slots[i,column]==null){match=i;break;}
+                        if(match>=0)slots[match,column]=file;else remaining.Add(file);
+                    }
+                    int next=0;foreach(var file in remaining){while(slots[next,column]!=null)next++;slots[next++,column]=file;}
                 }
             }
         }
         return rows.ToArray();
     }
     static bool IsMedia(string path)=>Path.GetExtension(path).ToLowerInvariant() is ".mp4" or ".mp3" or ".srt";
-    static LocalMedia[] ByExtension(IEnumerable<LocalMedia> files,string extension)=>files.Where(m=>Path.GetExtension(m.FullPath).Equals(extension,StringComparison.OrdinalIgnoreCase)).OrderBy(m=>m.FullPath,StringComparer.Ordinal).ToArray();
+    static LocalMedia[] ByExtension(IEnumerable<LocalMedia> files,string extension)=>files.Where(m=>Path.GetExtension(m.FullPath).Equals(extension,StringComparison.OrdinalIgnoreCase)).OrderBy(m=>m.Name,Comparer<string>.Create(Library.CompareName)).ThenBy(m=>m.FullPath,StringComparer.Ordinal).ToArray();
     public static bool IsSortKey(string? key)=>key is "no" or "video" or "videoSize" or "mp3" or "mp3Size" or "srt" or "path";
     // Missing numbers/files always stay last. Numeric values are compared as numbers, not formatted strings.
     public static MediaRow[] Sort(IEnumerable<MediaRow> source,string key,bool descending)
